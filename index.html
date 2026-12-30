@@ -11,16 +11,16 @@ addEventListener('error', e => { if (e.target.tagName === 'SCRIPT') document.get
 try { if (!self.crossOriginIsolated && isSecureContext && top === self && navigator.serviceWorker) navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => { if (!sessionStorage.cores) { sessionStorage.cores = 1; location.reload(); } }).catch(() => {}); } catch (e) { /* not allowed here: the standard engine still works */ }
 </script>
 <link rel="preload" href="css/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/pieces.css?v=54a78307">
-<link rel="stylesheet" href="css/app.css?v=54a78307">
-<link rel="stylesheet" href="css/views.css?v=54a78307">
+<link rel="stylesheet" href="css/pieces.css?v=c9069a94">
+<link rel="stylesheet" href="css/app.css?v=c9069a94">
+<link rel="stylesheet" href="css/views.css?v=c9069a94">
 </head>
 <body>
 <header class="side">
  <a class="logo" href="#home" aria-label="Chess Lab home"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 23 9 17l4 3 6-13 4 9 6-5v18H3z"/></svg></a>
  <nav id="tabs" aria-label="Pages">
   <a href="#home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg>Home</a>
-  <a href="#games"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Games</a>
+  <a href="#games"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Games<em id="q-n" hidden></em></a>
   <a href="#puzzles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Puzzles</a>
   <a href="#endgames"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v5m-2-3h4M8 20h8M7 17c-3-2-5-5-3-8 2-2 6-1 8 2 2-3 6-4 8-2 2 3 0 6-3 8zm-1 5h12"/></svg>Endgames</a>
   <a href="#openings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zm0 0v14"/></svg>Openings</a>
@@ -132,23 +132,25 @@ try { if (!self.crossOriginIsolated && isSecureContext && top === self && naviga
 <dialog id="import" aria-labelledby="i-h">
  <form method="dialog"><h2 id="i-h">Add games</h2><button class="ghost" aria-label="Close">✕</button></form>
  <button id="r-check" type="button" class="go">Get my new games from Chess.com</button>
+ <label class="switch"><input type="checkbox" id="r-auto"><span><b>Review them all in the background</b><small>Stockfish grades every new game while you do something else.</small></span></label>
  <label class="stack">Or paste a game (PGN) or a position (FEN)<textarea id="r-text" rows="6"></textarea></label>
  <div class="btns"><button id="r-load" type="button">Open it</button><button id="r-new" type="button">Empty board</button></div>
  <p id="r-loadmsg" class="help" aria-live="polite"></p>
 </dialog>
 
-<script src="js/chess.min.js?v=54a78307"></script>
-<script src="js/core.js?v=54a78307"></script>
-<script src="js/board.js?v=54a78307"></script>
-<script src="js/engine.js?v=54a78307"></script>
-<script src="js/draw.js?v=54a78307"></script>
-<script src="js/sift.js?v=54a78307"></script>
-<script src="js/openings.js?v=54a78307"></script>
-<script src="js/tactics.js?v=54a78307"></script>
-<script src="js/endgames.js?v=54a78307"></script>
-<script src="js/review.js?v=54a78307"></script>
-<script src="js/games.js?v=54a78307"></script>
-<script src="js/home.js?v=54a78307"></script>
-<script src="js/app.js?v=54a78307"></script>
+<script src="js/chess.min.js?v=c9069a94"></script>
+<script src="js/core.js?v=c9069a94"></script>
+<script src="js/board.js?v=c9069a94"></script>
+<script src="js/engine.js?v=c9069a94"></script>
+<script src="js/draw.js?v=c9069a94"></script>
+<script src="js/sift.js?v=c9069a94"></script>
+<script src="js/openings.js?v=c9069a94"></script>
+<script src="js/tactics.js?v=c9069a94"></script>
+<script src="js/endgames.js?v=c9069a94"></script>
+<script src="js/review.js?v=c9069a94"></script>
+<script src="js/games.js?v=c9069a94"></script>
+<script src="js/batch.js?v=c9069a94"></script>
+<script src="js/home.js?v=c9069a94"></script>
+<script src="js/app.js?v=c9069a94"></script>
 </body>
 </html>

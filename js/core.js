@@ -120,3 +120,17 @@ const gameAccuracy = (grades, side) => {
   const harm = a.length / a.reduce((x, y) => x + 1 / Math.max(y, 8), 0);
   return (mean + harm) / 2;
 };
+
+/* How a graded game went, from one side: both accuracies, blunders, accuracy by phase, its shape in 32 steps,
+   whether it was ever winning (held for a full move), and the move where a won game slipped. */
+function gameFacts(evals, grades, color, points) {
+  const side = color === 'w' ? 0 : 1, round = v => v == null ? 0 : Math.round(v);
+  const phase = (a, b) => { const v = gameAccuracy(grades.map((x, i) => i >= a && i < b ? x : null), side); return v == null ? null : Math.round(v); };
+  const w = evals.map(e => e == null ? 50 : Score.win((side ? -1 : 1) * Score.cp(e))), s = Array.from({length: 32}, (_, i) => Math.round(w[Math.round(i * (w.length - 1) / 31)] * .35).toString(36)).join('');
+  const first = w.findIndex((x, i) => i >= 10 && x >= 85 && w[i + 1] >= 80 && w[i + 2] >= 80); let slip = 0;
+  if (first >= 0 && points < 1) {
+    slip = w.map((x, i) => x >= 70 ? i : 0).reduce((a, b) => Math.max(a, b)); let top = 20;
+    grades.forEach((x, i) => { if (x && i >= first && i % 2 === side && w[i] >= 65 && x.loss >= top) { top = x.loss; slip = i + 1; } });
+  }
+  return {acc: round(gameAccuracy(grades, side)), oa: round(gameAccuracy(grades, 1 - side)), b: grades.filter((x, i) => x && i % 2 === side && x.loss >= 20).length, p: [phase(0, 24), phase(24, 60), phase(60, 999)], s, up: first >= 0 ? 1 : 0, slip};
+}

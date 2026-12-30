@@ -9,7 +9,7 @@ const Home = {
   avg: a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0,
 
   render() {
-    const G = Review.index.games, L = G.slice(0, 100), up = L.filter(g => g.up), lost = up.filter(g => g.res === 0), time = lost.filter(g => g.end_by === 'timeout').length;
+    const G = Review.index.games, R = G.filter(g => g.s), L = R.slice(0, 100), up = L.filter(g => g.up), lost = up.filter(g => g.res === 0), time = lost.filter(g => g.end_by === 'timeout').length;
     const why = lost.length ? `${time} of those ${lost.length} ended on the clock. The dot is where each win slipped; open one to see the move.` : 'Every winning position turned into points. Keep it up.';
     const tile = g => `<a class="slip" href="#game/${esc(g.id)}/${g.slip}">${Draw.shape(g)}<b>${esc(g.opp)}</b><small>${{timeout: 'Lost on time', checkmated: 'Checkmated', resigned: 'You resigned', abandoned: 'You left'}[g.end_by] || 'Lost'}, move ${Math.ceil(g.slip / 2)}</small></a>`;
     const now = Date.now(), T = Tactics.data, todo = a => a.filter(p => !Store.peek('t', p.id).box), due = [...T.mates, ...T.puzzles].filter(p => { const r = Store.peek('t', p.id); return r.seen && r.due <= now; });
@@ -21,7 +21,7 @@ const Home = {
       op && job('#opening/' + op.id, {fen: Openings.face(op)}, op.name, `You score ${op.stat.score}% here, your weakest opening`)].filter(Boolean);
     const S = G.filter(g => g.tc === this.speed).slice(0, 600).reverse(), blocks = []; for (let i = S.length % 50; i < S.length; i += 50) blocks.push(S.slice(i, i + 50).filter(g => g.acc));
     const step = Math.max(1, Math.floor(S.length / 120)), rating = S.filter((_, i) => (S.length - 1 - i) % step === 0).map(g => g.my), day = g => App.date(g.end);
-    const ph = a => [0, 1, 2].map(i => Math.round(this.avg(a.map(g => (g.q?.[2] || g.p)?.[i]).filter(x => x != null)))), pNow = ph(L), pOld = ph(G.slice(100, 1100)), names = ['Moves 1–12', 'Moves 13–30', 'Move 31 on'];
+    const ph = a => [0, 1, 2].map(i => Math.round(this.avg(a.map(g => (g.q?.[2] || g.p)?.[i]).filter(x => x != null)))), pNow = ph(L), pOld = ph(R.slice(100, 1100)), names = ['Moves 1–12', 'Moves 13–30', 'Move 31 on'];
     const by = blocks.map(b => [this.avg(b.map(g => g.q?.[0] || g.acc)), this.avg(b.map(g => g.q?.[1] || g.oa))]);
     const speeds = ['bullet', 'blitz', 'rapid'].filter(t => G.some(g => g.tc === t)), last = S[S.length - 1], top = Math.max(...S.map(g => g.my));
     $('home').innerHTML = `<div class="home">

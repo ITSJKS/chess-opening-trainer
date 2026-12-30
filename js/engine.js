@@ -1,7 +1,7 @@
 /* Stockfish 19 (GPLv3) in a Web Worker, behind a small job queue.
    A "live" job is replaced by the next one; other jobs run in order. */
 const Engine = {
-  worker: null, ready: null, cur: null, queue: [], tier: null, threads: 1, onLoad: null,
+  worker: null, ready: null, cur: null, queue: [], tier: null, threads: 1, cores: 1, spare: 0, onLoad: null,
 
   /* live: positions searched while you look at a move. review: positions per move when a whole game is graded. */
   TIERS: {
@@ -24,12 +24,14 @@ const Engine = {
     })();
   },
 
+  /* another engine beside this one, with its own queue and a fixed number of cores */
+  twin(tier, cores) { return Object.assign(Object.create(this), {worker: null, ready: null, cur: null, queue: [], tier: null, threads: 1, cores: 1, spare: 0, onLoad: null, limit: cores, wanted: () => tier}); },
+  stop() { this.worker?.terminate(); for (const j of [this.cur, ...this.queue]) j?.res(null); Object.assign(this, {worker: null, ready: null, cur: null, queue: [], tier: null}); },
+
   /* switch strength: drop everything that is running and start the other engine */
   async use(t) {
     Store.s.tier = t; Store.save();
-    this.worker?.terminate(); for (const j of [this.cur, ...this.queue]) j?.res(null);
-    Object.assign(this, {worker: null, ready: null, cur: null, queue: [], tier: null});
-    return this.start();
+    this.stop(); return this.start();
   },
 
   async load(t) {
@@ -50,11 +52,11 @@ const Engine = {
       w.postMessage(cmd);
     });
     await until('uci', 'uciok');
-    this.threads = this.TIERS[t].cores ? Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 2)) : 1;
+    this.cores = this.threads = this.TIERS[t].cores ? this.limit || Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 2)) : 1;
     if (this.threads > 1) w.postMessage('setoption name Threads value ' + this.threads);
     w.postMessage('setoption name Hash value ' + (this.TIERS[t].cores ? 128 : 32));
     await until('isready', 'readyok');
-    w.onerror = null; w.onmessage = e => this.line(String(e.data)); this.tier = t;
+    w.onerror = () => this.stop(); w.onmessage = e => this.line(String(e.data)); this.tier = t;
   },
 
   /* the full network: kept in this browser after the first download, and checked against its known fingerprint */
@@ -70,7 +72,7 @@ const Engine = {
     return buf;
   },
 
-  /* job: {fen, nodes | time, multipv, level, live, onInfo}. Resolves {lines:[{e, cp, depth, pv}], best} or null if replaced. */
+  /* job: {fen, nodes | time, multipv, level, live, fresh (forget earlier positions), onInfo}. Resolves {lines:[{e, cp, depth, pv}], best} or null if replaced. */
   async ask(job) {
     await this.start();
     return new Promise(res => {
@@ -91,6 +93,8 @@ const Engine = {
   pump() {
     if (this.cur || !this.queue.length) return;
     const j = this.cur = this.queue.shift(), w = this.worker;
+    const th = Math.max(1, this.cores - this.spare); if (th !== this.threads) { this.threads = th; w.postMessage('setoption name Threads value ' + th); } // leave cores to the background review
+    if (j.fresh) w.postMessage('ucinewgame');
     j.lines = []; j.side = j.fen.split(' ')[1] === 'w' ? 1 : -1;
     w.postMessage('setoption name MultiPV value ' + (j.multipv || 1));
     w.postMessage('setoption name Skill Level value ' + (j.level ?? 20));

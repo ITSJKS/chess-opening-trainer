@@ -85,7 +85,7 @@ const App = {
     document.querySelectorAll('.tabs').forEach(t => { const v = t.closest('section').dataset.view; t.onclick = e => { const b = e.target.closest('[data-tab]'); if (b) this.tab(v, b.dataset.tab); }; this.tab(v, t.firstElementChild.dataset.tab); });
     try { Review.ready = Review.init(); await Promise.all([Openings.init(), Tactics.init(), Endgames.init(), Review.ready]); Games.init(); Home.init(); }
     catch (e) { $('boot').textContent = 'The training data did not load. Reload the page to try again.'; console.error(e); return; }
-    this.puzzles = Tactics.gallery(); this.endgames = Endgames.gallery(); this.bindSettings();
+    this.puzzles = Tactics.gallery(); this.endgames = Endgames.gallery(); this.bindSettings(); Batch.init();
     $('boot').hidden = true; this.route();
     addEventListener('hashchange', () => this.route()); document.addEventListener('keydown', e => this.key(e));
   }

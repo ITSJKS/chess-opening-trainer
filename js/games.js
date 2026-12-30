@@ -15,8 +15,8 @@ const Games = {
 
   init() {
     const el = $('games');
-    el.innerHTML = '<div class="stick"></div><div class="cols"><aside class="filt" aria-label="Filters" hidden></aside><div class="out"><table class="gt"><thead></thead><tbody></tbody></table><p class="empty" hidden>No games match. Remove a filter above, or clear them all.</p><div class="end"></div></div></div>';
-    this.top = el.firstChild; [this.filt, this.out] = el.lastChild.children; [this.table, this.none, this.end] = this.out.children;
+    el.innerHTML = '<div class="stick"></div><div class="cols"><aside class="filt" aria-label="Filters" hidden></aside><div class="out"><div id="g-queue" class="queue" hidden></div><table class="gt"><thead></thead><tbody></tbody></table><p class="empty" hidden>No games match. Remove a filter above, or clear them all.</p><div class="end"></div></div></div>';
+    this.top = el.firstChild; [this.filt, this.out] = el.lastChild.children; [, this.table, this.none, this.end] = this.out.children;
     this.top.innerHTML = `<header class="bar"><h1>Games</h1><input id="g-q" type="search" placeholder="Search opponent or opening" aria-label="Search games"><button type="button" id="g-add">Add games</button></header><div id="g-tools"></div>`;
     this.state = Sift.state('games', 'end'); $('g-q').value = this.state.q || '';
     $('g-q').oninput = e => { this.state.q = e.target.value; Store.save(); this.render(); };
@@ -45,7 +45,7 @@ const Games = {
     return Review.index.games.filter(g => ks.every(k => this.test(g, k, s[k])) && (!q || (g.opp + ' ' + g.eco).toLowerCase().includes(q)));
   },
   list() {
-    const s = this.state, c = this.COLS[s.sort]?.[1] ? s.sort : 'end', f = this.COLS[c][1], d = s.dir || this.COLS[c][2], none = g => (c === 'acc' || c === 'oa') && (!f(g) || g.n < 20); // a two-move game says nothing about accuracy
+    const s = this.state, c = this.COLS[s.sort]?.[1] ? s.sort : 'end', f = this.COLS[c][1], d = s.dir || this.COLS[c][2], none = g => ['acc', 'oa', 'b'].includes(c) ? (g.b == null ? 2 : c !== 'b' && (!f(g) || g.n < 20) ? 1 : 0) : 0; // a two-move game says nothing about accuracy
     return this.pass().sort((a, b) => none(a) - none(b) || (typeof f(a) === 'string' ? d * f(a).localeCompare(f(b)) : d * (f(a) - f(b))) || b.end - a.end);
   },
 
@@ -64,9 +64,14 @@ const Games = {
   more() {
     if (this.table.closest('[hidden]') || this.shown >= this.rows.length) return;
     const next = this.rows.slice(this.shown, this.shown + 50); this.shown += next.length;
-    const pc = v => v ? `<b class="pc-${v >= 90 ? 'a' : v >= 80 ? 'b' : v >= 70 ? 'c' : 'd'}">${v}%</b>` : '–';
-    this.table.tBodies[0].insertAdjacentHTML('beforeend', next.map(g => `<tr data-id="${esc(g.id)}"><td class="c-res">${Draw.result(g.res)}</td><td class="c-op"><a href="#game/${esc(g.id)}"><u class="side-${g.color}" title="You had ${g.color === 'w' ? 'White' : 'Black'}"></u>${esc(g.opp)}</a> <span>${esc(g.op)}</span>${g.br ? '<em title="You played a brilliant move">!!</em>' : ''}</td><td class="c-shape">${Draw.shape(g)}</td><td class="c-acc">${pc(g.acc)}</td><td class="c-oa">${g.oa ? g.oa + '%' : '–'}</td><td class="c-b">${g.b ?? '–'}</td><td class="c-eco">${esc(g.eco)}</td><td class="c-tc">${esc(App.cap(g.tc))}</td><td class="c-n">${Math.ceil(g.n / 2)}</td><td class="c-end">${App.date(g.end)}</td></tr>`).join(''));
+    this.table.tBodies[0].insertAdjacentHTML('beforeend', next.map(g => this.tr(g)).join(''));
   },
+  tr(g) {
+    const pc = v => v ? `<b class="pc-${v >= 90 ? 'a' : v >= 80 ? 'b' : v >= 70 ? 'c' : 'd'}">${v}%</b>` : '–';
+    return `<tr data-id="${esc(g.id)}"><td class="c-res">${Draw.result(g.res)}</td><td class="c-op"><a href="#game/${esc(g.id)}"><u class="side-${g.color}" title="You had ${g.color === 'w' ? 'White' : 'Black'}"></u>${esc(g.opp)}</a> <span>${esc(g.op)}</span>${g.br ? '<em title="You played a brilliant move">!!</em>' : ''}</td><td class="c-shape">${g.raw && !g.s ? Batch.cell(g) : Draw.shape(g)}</td><td class="c-acc">${pc(g.acc)}</td><td class="c-oa">${g.oa ? g.oa + '%' : '–'}</td><td class="c-b">${g.b ?? '–'}</td><td class="c-eco">${esc(g.eco)}</td><td class="c-tc">${esc(App.cap(g.tc))}</td><td class="c-n">${Math.ceil(g.n / 2)}</td><td class="c-end">${App.date(g.end)}</td></tr>`;
+  },
+  /* one game changed: redraw its row, and leave the rest of the list where it is */
+  update(g) { const r = this.table.querySelector(`tr[data-id="${g.id}"]`); if (r) r.outerHTML = this.tr(g); },
   /* the neighbour of a game in the list as it is sorted now */
   beside(id, d) { if (!this.rows.length) this.rows = this.list(); const i = this.rows.findIndex(g => g.id === id); return i < 0 ? null : this.rows[i + d]; }
 };

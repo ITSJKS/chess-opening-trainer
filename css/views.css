@@ -15,6 +15,9 @@
 .gt .c-op{max-width:230px;overflow:hidden;text-overflow:ellipsis}.gt td{padding:5px 8px;border-top:1px solid #2c273e;white-space:nowrap;font-variant-numeric:tabular-nums}.gt tbody tr{cursor:pointer}.gt tbody tr:hover{background:var(--top)}
 .c-op a{text-decoration:none;font-weight:650}.c-op a:hover{text-decoration:underline}.c-op span{color:var(--mute)}.c-op em{color:#34c7b0;font-weight:800;margin-left:4px}.c-op u{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:9px}.side-w{background:#fff}.side-b{background:#000;box-shadow:0 0 0 1px #7b7496}
 td.c-shape{width:190px}.c-eco{max-width:240px;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}.c-n,.c-end,.c-tc{color:var(--mute)}
+.queue{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;background:var(--top);border-radius:10px;padding:10px 14px;margin-bottom:10px}.queue>div{flex:1 1 300px;display:grid;line-height:1.35}.queue span{font-size:14px;color:var(--mute)}.queue progress{flex:0 1 200px}.queue button{min-height:38px}
+.todo{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}.todo i{flex:1;max-width:90px;height:6px;border-radius:3px;background:var(--low);overflow:hidden}.todo i b{display:block;height:100%;background:var(--cream)}
+#tabs a[href="#games"]{position:relative}#q-n{position:absolute;top:3px;right:3px;background:var(--gold);color:#1d1a2c;border-radius:8px;padding:0 5px;font-size:11px;font-weight:750;line-height:16px}
 .pc-a{color:#8fd06a}.pc-b{color:#c9d47a}.pc-c{color:#f0b75c}.pc-d{color:#ff8d7f}
 
 /* home */

@@ -1,10 +1,11 @@
 /* Analysis view: your games with graded moves, a free board, live engine lines, and play against the engine. */
 const Review = {
-  index: null, months: {}, G: null, opening: null, i: 0, side: [], flip: false, live: null, retry: null, vs: null, token: 0,
+  index: null, months: {}, done: {}, G: null, opening: null, i: 0, side: [], flip: false, live: null, retry: null, vs: null, token: 0,
 
   async init() {
     this.index = await (await fetch('data/games.json')).json(); this.rows = new Map(this.index.games.map(g => [g.id, g]));
-    try { for (const k of Object.keys(localStorage)) if (k.startsWith('review-')) { const row = this.rows.get(k.slice(7)), d = row && this.saved(row.id); if (d) Object.assign(row, {acc: d.acc, oa: d.oa, b: d.n}); } } catch (e) { /* storage blocked */ }
+    this.loadAdded();
+    try { for (const k of Object.keys(localStorage)) if (k.startsWith('review-')) { const row = this.rows.get(k.slice(7)), d = row && this.saved(row.id); if (d) this.credits(row, d); } } catch (e) { /* storage blocked */ }
     this.board = new Board($('r-board'), m => this.played(m));
     const on = (id, f) => { $(id).onclick = f; };
     on('r-first', () => this.go(0)); on('r-prev', () => this.back()); on('r-nextm', () => this.forward()); on('r-last', () => this.go(this.G.moves.length));
@@ -29,7 +30,10 @@ const Review = {
     const row = this.index.games.find(g => g.id === id); if (!row) return;
     const want = this.opening = id;
     if (this.G?.row?.id === id) { this.go(ply ?? this.i); return; }
-    if (row.raw) { this.setUp(row.raw, ply ?? 0, row); return; }
+    if (row.raw) {
+      const d = this.saved(id), g = {...row.raw, moves: [...row.raw.moves], ...(d ? {evals: d.e, best: d.b, depth: d.d} : {})};
+      this.setUp(g, ply ?? (d ? this.firstKey(g, row) : 0), row); return;
+    }
     let m;
     try { m = this.months[row.month] ??= await (await fetch(`data/games-${row.month}.json`)).json(); }
     catch (e) { this.opening = null; $('r-msg').textContent = 'This game did not load. Choose it again to retry.'; return; }
@@ -85,20 +89,37 @@ const Review = {
     return {raw: {start, moves, evals: [], best: [], clocks}, color, opp: color === 'w' ? bl : w, my: +tag(color === 'w' ? 'WhiteElo' : 'BlackElo') || '', op: +tag(color === 'w' ? 'BlackElo' : 'WhiteElo') || '', res};
   },
 
-  /* new games straight from Chess.com: only possible where the page may reach the internet (the local copy) */
+  /* ---- games you add here: kept in this browser ---- */
+  loadAdded() {
+    let a = []; try { a = JSON.parse(localStorage.getItem('games-added') || '[]'); } catch (e) { /* storage blocked */ }
+    const own = a.filter(g => !this.rows.has(g.id)); // the rest are part of the site by now
+    for (const {m, c, ...g} of own) this.addRow({...g, raw: {moves: m.split(' '), clocks: c, evals: [], best: []}});
+    this.index.games.sort((x, y) => y.end - x.end); if (own.length < a.length) this.saveAdded();
+  },
+  addRow(row) { this.index.games.push(row); this.rows.set(row.id, row); },
+  saveAdded() {
+    const a = this.index.games.filter(g => g.raw).map(({id, end, color, tc, my, op, opp, res, eco, n, end_by, raw}) => ({id, end, color, tc, my, op, opp, res, eco, n, end_by, m: raw.moves.join(' '), c: raw.clocks}));
+    try { localStorage.setItem('games-added', JSON.stringify(a)); return true; } catch (e) { return false; }
+  },
+
+  /* new games straight from Chess.com: only possible where the page may reach the internet */
   async checkNew() {
-    const say = m => { $('r-loadmsg').textContent = m; }; say('Checking Chess.com…');
+    const say = m => { $('r-loadmsg').textContent = m; }; say('Checking Chess.com…'); $('r-check').disabled = true;
     try {
-      const base = 'https://api.chess.com/pub/player/' + encodeURIComponent(this.index.user) + '/games/', a = (await (await fetch(base + 'archives')).json()).archives.slice(-2);
-      const have = new Set(this.index.games.map(g => g.id)); let n = 0;
-      for (const u of a) for (const g of (await (await fetch(u)).json()).games) {
-        const id = g.url.split('/').pop(); if (have.has(id) || g.rules !== 'chess' || !g.pgn) continue;
-        const p = this.parsePgn(g.pgn); if (!p || !p.color) continue;
-        const row = {id, end: g.end_time, color: p.color, tc: g.time_class, my: p.my, op: p.op, opp: p.opp, res: p.res, eco: (g.eco || '').split('/').pop().replace(/-/g, ' '), n: p.raw.moves.length, raw: p.raw}; this.index.games.push(row); this.rows.set(id, row); n++;
+      const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ': ' + r.status); return r.json(); };
+      const all = (await get('https://api.chess.com/pub/player/' + encodeURIComponent(this.index.user) + '/games/archives')).archives, d = new Date((this.index.games[0]?.end || 0) * 1000 - 864e5), from = d.getUTCFullYear() + '/' + String(d.getUTCMonth() + 1).padStart(2, '0');
+      const ids = [];
+      for (const u of all.filter(u => u.slice(-7) >= from)) for (const g of (await get(u)).games) { // every month since your newest game
+        const id = g.url.split('/').pop(); if (this.rows.has(id) || g.rules !== 'chess' || !g.pgn || g.white.result === 'aborted') continue; // an aborted game has no result
+        const p = this.parsePgn(g.pgn); if (!p || !p.color || p.raw.start) continue; const [me, op] = p.color === 'w' ? [g.white, g.black] : [g.black, g.white];
+        this.addRow({id, end: g.end_time, color: p.color, tc: g.time_class, my: p.my, op: p.op, opp: p.opp, res: p.res, eco: (g.eco || '').split('/').pop().replace(/-/g, ' '), n: p.raw.moves.length, end_by: p.res === 1 ? op.result : me.result, raw: p.raw}); ids.push(id);
       }
-      this.index.games.sort((x, y) => y.end - x.end); if (App.view === 'games') Games.render();
-      say(n ? `${n} new ${n === 1 ? 'game' : 'games'} added to the top of your list. Open one, then use Engine to review it.` : 'No new games since the last import.');
-    } catch (e) { say("Chess.com did not answer. Try again in a minute, or paste a game below."); }
+      this.index.games.sort((x, y) => y.end - x.end); const n = ids.length, kept = !n || this.saveAdded(), games = n === 1 ? '1 new game' : n + ' new games';
+      if (n && $('r-auto').checked) Batch.add(this.index.games.filter(g => ids.includes(g.id)).map(g => g.id)); // newest first
+      if (App.view === 'games') Games.render(); Batch.paint();
+      say((n ? `${games} added to the top of your list.${$('r-auto').checked ? ` Stockfish is reviewing ${n === 1 ? 'it' : 'them'} now. You can close this and do something else.` : ''}` : 'No new games since the last import.') + (kept ? '' : ' There was no room to save them, so they will be gone when you close this page.'));
+    } catch (e) { console.warn(e); say("Chess.com did not answer. Try again in a minute, or paste a game below."); }
+    finally { $('r-check').disabled = false; }
   },
 
   /* ---- repertoire comparison ---- */
@@ -193,31 +214,46 @@ const Review = {
     t.classList.toggle('up', white === this.flip); t.classList.toggle('inv', !white);
   },
 
-  /* grade the whole game here, at the strength chosen in Settings, and keep the result in this browser */
+  /* grade every position of a game with one engine; null if it was interrupted. part: how far an earlier, interrupted search got */
+  async search(eng, fens, nodes, step, part) {
+    const n = fens.length - 1, {evals, best, depths} = part ||= {evals: [], best: [], depths: []}; let first = true;
+    for (let k = part.k ?? n; k >= 0; k--) { // backwards, so that what it learns about later positions helps with earlier ones
+      const b = new Chess(fens[k]); part.k = k; step?.(k, part);
+      if (b.game_over()) { evals[k] = b.in_checkmate() ? (b.turn() === 'w' ? '#-1' : '#1') : 0; continue; }
+      const a = await eng.ask({fen: fens[k], nodes, fresh: first}); first = false; if (!a) return null; if (!a.lines[0]) throw new Error('no answer for ' + fens[k]);
+      evals[k] = a.lines[0].e; if (k < n) best[k] = a.best; depths.push(a.lines[0].depth);
+    }
+    return {evals, best, depth: depths.sort((a, b) => a - b)[depths.length >> 1] || 0};
+  },
+
+  /* review the open game at the strength chosen in Settings, and keep the result in this browser */
   async analyseAll() {
-    const g = this.G, tok = ++this.token, n = g.moves.length, bar = $('r-prog'), depths = []; if (!n) return;
-    Engine.cancelLive(); $('r-full').disabled = true; bar.hidden = false; bar.value = 0; const evals = [], best = [];
+    const g = this.G, tok = ++this.token, n = g.moves.length, bar = $('r-prog'); if (!n) return;
+    Engine.cancelLive(); $('r-full').disabled = true; bar.hidden = false; bar.value = 0;
     try {
-      for (let k = n; k >= 0; k--) { // backwards, so that what it learns about later positions helps with earlier ones
-        const b = new Chess(g.fens[k]); $('r-fulltext').textContent = `Reviewing move ${Math.ceil(k / 2)} of ${Math.ceil(n / 2)}…`;
-        if (b.game_over()) evals[k] = b.in_checkmate() ? (b.turn() === 'w' ? '#-1' : '#1') : 0;
-        else { const a = await Engine.ask({fen: g.fens[k], nodes: Engine.spec.review}); if (tok !== this.token || !a) return; evals[k] = a.lines[0].e; if (k < n) best[k] = a.best; depths.push(a.lines[0].depth); }
-        bar.value = (n - k + 1) / (n + 1);
-      }
-      Object.assign(g, {evals, best: best.map((b, i) => b || g.moves[i]), depth: depths.sort((a, b) => a - b)[depths.length >> 1], bril: undefined});
-      this.grade(); this.keep(); this.renderGame(); this.refresh(); App.tab('review', 'report');
+      const a = await this.search({ask: async j => { const r = await Engine.ask(j); return tok === this.token ? r : null; }}, g.fens, Engine.spec.review, k => { $('r-fulltext').textContent = `Reviewing move ${Math.ceil(k / 2)} of ${Math.ceil(n / 2)}…`; bar.value = (n - k + 1) / (n + 1); });
+      if (!a) return;
+      Object.assign(g, a, {best: g.moves.map((m, i) => a.best[i] || m), bril: undefined});
+      this.grade(); if (g.row?.id && n === g.row.n) this.keep(g.row, g); this.renderGame(); this.refresh(); App.tab('review', 'report');
     } catch (e) { $('r-fulltext').textContent = 'Stockfish did not start in this browser. Reload the page to try again.'; }
     finally { $('r-full').disabled = false; bar.hidden = true; if (tok !== this.token) this.credit(); }
   },
-  keep() {
-    const g = this.G, row = g.row; if (!row?.id) return; const s = row.color === 'w' ? 0 : 1, a = Math.round(gameAccuracy(g.grades, s)), o = Math.round(gameAccuracy(g.grades, 1 - s));
-    const d = {e: g.evals, b: g.best, d: g.depth, acc: a, oa: o, n: g.grades.filter((x, i) => x && i % 2 === s && x.loss >= 20).length};
-    Object.assign(row, {acc: a, oa: o, b: d.n}); try { localStorage.setItem('review-' + row.id, JSON.stringify(d)); } catch (e) { /* storage full or blocked */ }
+  /* store a finished review; false if this browser has no room for it */
+  keep(row, g, q) {
+    const f = gameFacts(g.evals, g.grades, row.color, row.res), side = row.color === 'w' ? 0 : 1, br = row.raw ? g.grades.filter((x, i) => x?.k === 'brilliant' && i % 2 === side).length : row.br || 0;
+    const d = {e: g.evals, b: g.best, d: g.depth, acc: f.acc, oa: f.oa, n: f.b, f: {p: f.p, s: f.s, up: f.up, slip: f.slip, br, q: q || row.q || (row.acc ? [row.acc, row.oa, row.p] : undefined)}};
+    this.done[row.id] = d; this.credits(row, d); try { localStorage.setItem('review-' + row.id, JSON.stringify(d)); return true; } catch (e) { return false; }
   },
-  saved(id) { try { return JSON.parse(localStorage.getItem('review-' + id)); } catch (e) { return null; } },
+  credits(row, d) { Object.assign(row, {acc: d.acc, oa: d.oa, b: d.n}, d.f); },
+  saved(id) { try { return this.done[id] || JSON.parse(localStorage.getItem('review-' + id)); } catch (e) { return null; } },
+  /* the background review finished the game that is open: show its grades, unless you are trying something out */
+  arrived(row) {
+    const g = this.G, d = g?.row === row && this.saved(row.id); if (!d || App.view !== 'review' || this.side.length || this.retry || this.vs || g.moves.length !== row.n) return;
+    Object.assign(g, {evals: d.e, best: d.b, depth: d.d}); this.grade(); this.renderGame(); this.draw(); this.text(); this.paintEval();
+  },
   credit() {
     const g = this.G, has = g.evals.length > 1; $('r-full').textContent = has ? 'Review again, deeper' : 'Review this game'; $('r-full').disabled = !g.moves.length;
-    $('r-fulltext').textContent = has ? `These grades come from ${g.depth ? `Stockfish 19 at about depth ${g.depth}` : 'a quick Stockfish 18 search'}. A new review here uses ${Engine.spec.name}.` : g.moves.length ? 'Stockfish grades every move and works out both accuracies.' : 'Play some moves first.';
+    $('r-fulltext').textContent = has ? `These grades come from ${g.depth ? `Stockfish 19 at about depth ${g.depth}` : 'a quick Stockfish 18 search'}. A new review here uses ${Engine.spec.name}.` : Batch.has(g.row?.id) ? 'Stockfish will get to this game in the background. You can also review it right now.' : g.moves.length ? 'Stockfish grades every move and works out both accuracies.' : 'Play some moves first.';
   },
 
   /* ---- drawing ---- */
@@ -282,7 +318,7 @@ const Review = {
     let h = '';
     for (let k = 0; k < g.moves.length; k += 2) h += `<li><i>${k / 2 + 1}.</i>` + [k, k + 1].filter(j => g.sans[j]).map(j => { const x = g.grades[j]; return `<button type="button" data-i="${j + 1}"${x && LOUD.has(x.k) ? ` style="color:color-mix(in srgb,${GRADES[x.k].c} 72%,#fff)"` : ''}>${esc(g.sans[j])}${x && LOUD.has(x.k) ? `<u>${GRADES[x.k].s}</u>` : ''}</button>`; }).join('') + '</li>';
     $('r-moves').innerHTML = h || '<li><i>No moves yet</i></li>';
-    if (!has) { $('r-sum').innerHTML = '<p class="help">Review this game first. The button is under Engine.</p>'; return; }
+    if (!has) { $('r-sum').innerHTML = `<p class="help">${Batch.has(r?.id) ? 'Stockfish is reviewing this game in the background. The report appears here when it is done.' : 'Review this game first. The button is under Engine.'}</p>`; return; }
     const cnt = (k, s) => g.grades.filter((x, j) => x && j % 2 === s && x.k === k).length, acc = (s, a = 0, b = 999) => { const v = gameAccuracy(g.grades.map((x, j) => j >= a && j < b ? x : null), s); return v == null ? null : Math.round(v); };
     const me = r ? (r.color === 'w' ? 0 : 1) : 0, names = r ? ['You', r.opp] : ['White', 'Black'], two = [me, 1 - me], cell = v => `<td>${v == null ? '–' : v}</td>`;
     const phases = [['Moves 1–12', 0, 24], ['Moves 13–30', 24, 60], ['Move 31 on', 60, 999]].map(([t, a, b]) => [t, ...two.map(s => acc(s, a, b))]).filter(p => p[1] != null || p[2] != null);
