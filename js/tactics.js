@@ -6,18 +6,20 @@ const Tactics = {
     const [a, b] = await Promise.all(['tactics', 'mates'].map(async f => (await fetch(`data/${f}.json`)).json())); this.data = {...a, ...b}; await Review.ready;
     this.board = new Board($('t-board'), m => this.played(m));
     $('t-hint').onclick = () => this.hintMove(); $('t-show').onclick = () => this.solve();
-    $('t-next').onclick = () => { const p = Sift.next(App.puzzles.list(this.set), this.cur, undefined, this.set === 'brilliants'); App.go(p ? 'puzzle/' + p.id : 'puzzles/' + this.set); };
+    $('t-next').onclick = () => { const p = Sift.next(App.puzzles.list(this.set), this.cur, undefined, this.set === 'played'); App.go(p ? 'puzzle/' + p.id : 'puzzles/' + this.set); };
   },
 
   /* the page with every puzzle */
   gallery() {
     const D = this.data, themes = {}, href = p => '#puzzle/' + p.id, solved = a => `${a.filter(p => Store.peek('t', p.id).box > 0).length} solved`; for (const p of D.puzzles) themes[p.theme] = p.theme;
-    const techs = Object.fromEntries(D.techs.map(t => [t.id, t.name]));
+    const techs = Object.fromEntries(D.techs.map(t => [t.id, t.name])), pieces = {5: 'Queen', 4: 'Rook', 3: 'Bishop', 2: 'Knight'};
+    const shine = k => ({group: {name: 'You give up a', of: p => String(p.piece), values: () => pieces}, info: () => Brilliant.tally(k), click: e => Brilliant.click(e, k, () => App.puzzles.render())});
     return new Gallery('puzzles', 'Puzzles', {
       mates: {name: 'Missed mates', items: D.mates, href, note: solved, card: p => [`Mate in ${p.n}`], group: {name: 'Technique', of: p => p.tech, values: () => techs},
         info: () => { const t = D.techs.find(t => t.id === Sift.state('mates').group); return t ? `<div class="tech">${t.demo ? Draw.mini(t.demo[0]) : ''}<div><h2>${esc(t.name)}</h2><p><b>When to look for it.</b> ${esc(t.spot)}</p><p><b>How it works.</b> ${esc(t.how)}</p></div></div>` : ''; }},
       puzzles: {name: 'Combinations', items: D.puzzles, href, note: solved, card: p => [p.motif], group: {name: 'Theme', of: p => p.theme, values: () => themes}},
-      brilliants: {name: 'Brilliant moves', items: D.brilliants, href, all: true, go: 'Replay them', card: p => [p.san + '!!']}
+      played: {name: 'Brilliant moves', get items() { return Brilliant.list('played'); }, href, all: true, sort: 'new', go: 'Replay them', card: p => [p.san + '!!'], ...shine('played')},
+      missed: {name: 'Missed brilliants', get items() { return Brilliant.list('missed'); }, href, sort: 'new', note: solved, card: p => [p.motif], ...shine('missed')}
     });
   },
 
@@ -27,9 +29,9 @@ const Tactics = {
   open(p) {
     this.token++; this.cur = p; $('t-next').classList.remove('go'); $('t-after').hidden = true;
     GameCard.show('t-game', p, p.ply + (p.san ? 1 : 0));
-    this.show = !!p.san; this.set = p.san ? 'brilliants' : p.tech ? 'mates' : 'puzzles';
+    this.show = !!p.san; this.set = p.san ? 'played' : p.tech ? 'mates' : p.kind === 'sac' ? 'missed' : 'puzzles';
     const L = App.puzzles.list(this.set), at = L.indexOf(p); $('t-back').href = '#puzzles/' + this.set;
-    $('t-title').textContent = {brilliants: 'Brilliant move', mates: 'Missed mate', puzzles: 'Missed combination'}[this.set]; $('t-pos').innerHTML = `${at < 0 ? 'Outside your current filters' : `${at + 1} of ${L.length} in your list`} ${p.stars ? Draw.stars(p.stars) : ''}`;
+    $('t-title').textContent = {played: 'Brilliant move', missed: 'Missed brilliant', mates: 'Missed mate', puzzles: 'Missed combination'}[this.set]; $('t-pos').innerHTML = `${at < 0 ? 'Outside your current filters' : `${at + 1} of ${L.length} in your list`} ${p.stars ? Draw.stars(p.stars) : ''}`;
     Object.assign(this, {g: new Chess(p.before || p.fen), step: 0, busy: false, done: false, miss: 0, helped: false, arrow: null, hint: null, last: null, badge: null});
     this.me = p.fen.split(' ')[1]; $('t-hint').hidden = $('t-show').hidden = this.show;
     const me = `<b>${esc(Review.index.user)}</b><time>${p.clk != null ? App.clock(p.clk) : ''}</time>`;
@@ -37,7 +39,7 @@ const Tactics = {
     this.draw();
     if (this.show) return this.replay();
     this.icon(null); $('t-name').textContent = (this.me === 'w' ? 'White' : 'Black') + ' to move';
-    this.say(p.tech ? `You missed mate in ${p.n} here. Find it.` : p.mate > 0 ? 'There is a forced mate.' : 'Find the winning move you missed.');
+    this.say(p.tech ? `You missed mate in ${p.n} here. Find it.` : this.set === 'missed' ? 'There is a brilliant sacrifice here. Find it.' : p.mate > 0 ? 'There is a forced mate.' : 'Find the winning move you missed.');
     if (p.before) {
       this.busy = true; const tok = this.token;
       setTimeout(() => { if (tok !== this.token) return; this.push(p.last); this.busy = false; this.draw(); }, 450);
@@ -104,7 +106,7 @@ const Tactics = {
     const m = new Chess(p.fen).move(uciMove(p.played));
     $('t-sol').textContent = sanLine(p.fen, p.line || p.sol, 9);
     if (p.tech) { const t = this.techOf(p); $('t-why').textContent = `${t.name}. ${t.how} In the game you played ${m ? m.san : p.played} and ${p.res === 1 ? 'still won' : p.res ? 'only drew' : 'lost'}.`; }
-    else $('t-why').textContent = (p.mate > 0 ? 'It forces mate. ' : p.kind !== 'sac' && p.gain < 90 ? `It wins ${App.material(p.gain)}. ` : '') + `In the game you played ${m ? m.san : p.played}, and your winning chances fell by ${Math.round(p.loss)} points.`;
+    else $('t-why').textContent = (p.text ? p.text + ' ' : p.mate > 0 ? 'It forces mate. ' : p.kind !== 'sac' && p.gain < 90 ? `It wins ${App.material(p.gain)}. ` : '') + `In the game you played ${m ? m.san : p.played}, and your winning chances fell by ${Math.round(p.loss)} points.`;
     $('t-after').hidden = false; $('t-next').classList.add('go'); this.draw();
   },
 

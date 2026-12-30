@@ -5,7 +5,7 @@ const Review = {
   async init() {
     this.index = await (await fetch('data/games.json')).json(); this.rows = new Map(this.index.games.map(g => [g.id, g]));
     this.loadAdded();
-    try { for (const k of Object.keys(localStorage)) if (k.startsWith('review-')) { const row = this.rows.get(k.slice(7)), d = row && this.saved(row.id); if (d) this.credits(row, d); } } catch (e) { /* storage blocked */ }
+    try { for (const k of Object.keys(localStorage)) if (k.startsWith('review-')) { const id = k.slice(7), row = this.rows.get(id), d = this.saved(id); if (!d) { this.stale.add(id); localStorage.removeItem(k); } else if (row) this.credits(row, d); } } catch (e) { /* storage blocked */ }
     this.board = new Board($('r-board'), m => this.played(m));
     const on = (id, f) => { $(id).onclick = f; };
     on('r-first', () => this.go(0)); on('r-prev', () => this.back()); on('r-nextm', () => this.forward()); on('r-last', () => this.go(this.G.moves.length));
@@ -31,7 +31,7 @@ const Review = {
     const want = this.opening = id;
     if (this.G?.row?.id === id) { this.go(ply ?? this.i); return; }
     if (row.raw) {
-      const d = this.saved(id), g = {...row.raw, moves: [...row.raw.moves], ...(d ? {evals: d.e, best: d.b, depth: d.d} : {})};
+      const d = this.saved(id), g = {...row.raw, moves: [...row.raw.moves], ...(d ? {evals: d.e, best: d.b, depth: d.d} : {}), ...(row.x ? {bril: this.shine(row)} : {})};
       this.setUp(g, ply ?? (d ? this.firstKey(g, row) : 0), row); return;
     }
     let m;
@@ -43,6 +43,9 @@ const Review = {
     if (own && own.e.length === g.evals.length) Object.assign(g, {evals: own.e, best: own.b, depth: own.d});
     this.setUp(g, ply ?? this.firstKey(g, row), row);
   },
+
+  /* the plies of your brilliant moves in a game you added */
+  shine: row => new Set(row.x.filter(p => p.san).map(p => p.ply)),
 
   /* open a game at your brilliant move if there is one, else at your first big mistake */
   firstKey(g, row) {
@@ -233,23 +236,26 @@ const Review = {
     try {
       const a = await this.search({ask: async j => { const r = await Engine.ask(j); return tok === this.token ? r : null; }}, g.fens, Engine.spec.review, k => { $('r-fulltext').textContent = `Reviewing move ${Math.ceil(k / 2)} of ${Math.ceil(n / 2)}…`; bar.value = (n - k + 1) / (n + 1); });
       if (!a) return;
-      Object.assign(g, a, {best: g.moves.map((m, i) => a.best[i] || m), bril: undefined});
+      Object.assign(g, a, {best: g.moves.map((m, i) => a.best[i] || m)});
+      if (g.row?.raw && n === g.row.n) { $('r-fulltext').textContent = 'Looking for brilliant moves…'; const x = await Brilliant.find({ask: async j => { const r = await Engine.ask(j); return tok === this.token ? r : null; }}, g.row, g); if (!x) return; g.x = x; g.bril = this.shine(g); }
       this.grade(); if (g.row?.id && n === g.row.n) this.keep(g.row, g); this.renderGame(); this.refresh(); App.tab('review', 'report');
     } catch (e) { $('r-fulltext').textContent = 'Stockfish did not start in this browser. Reload the page to try again.'; }
     finally { $('r-full').disabled = false; bar.hidden = true; if (tok !== this.token) this.credit(); }
   },
   /* store a finished review; false if this browser has no room for it */
   keep(row, g, q) {
-    const f = gameFacts(g.evals, g.grades, row.color, row.res), side = row.color === 'w' ? 0 : 1, br = row.raw ? g.grades.filter((x, i) => x?.k === 'brilliant' && i % 2 === side).length : row.br || 0;
-    const d = {e: g.evals, b: g.best, d: g.depth, acc: f.acc, oa: f.oa, n: f.b, f: {p: f.p, s: f.s, up: f.up, slip: f.slip, br, q: q || row.q || (row.acc ? [row.acc, row.oa, row.p] : undefined)}};
+    const f = gameFacts(g.evals, g.grades, row.color, row.res), side = row.color === 'w' ? 0 : 1, x = row.raw && (g.x || row.x), br = x ? x.filter(p => p.san).length : row.br || 0;
+    const d = {v: this.V, e: g.evals, b: g.best, d: g.depth, acc: f.acc, oa: f.oa, n: f.b, f: {p: f.p, s: f.s, up: f.up, slip: f.slip, br, ...(x ? {x} : {}), q: q || row.q || (row.acc ? [row.acc, row.oa, row.p] : undefined)}};
     this.done[row.id] = d; this.credits(row, d); try { localStorage.setItem('review-' + row.id, JSON.stringify(d)); return true; } catch (e) { return false; }
   },
   credits(row, d) { Object.assign(row, {acc: d.acc, oa: d.oa, b: d.n}, d.f); },
-  saved(id) { try { return this.done[id] || JSON.parse(localStorage.getItem('review-' + id)); } catch (e) { return null; } },
+  /* V: reviews made before version 2 misread some of Stockfish's scores, so they are dropped and made again */
+  V: 2, stale: new Set(),
+  saved(id) { try { const d = this.done[id] || JSON.parse(localStorage.getItem('review-' + id)); return d?.v === this.V ? d : null; } catch (e) { return null; } },
   /* the background review finished the game that is open: show its grades, unless you are trying something out */
   arrived(row) {
     const g = this.G, d = g?.row === row && this.saved(row.id); if (!d || App.view !== 'review' || this.side.length || this.retry || this.vs || g.moves.length !== row.n) return;
-    Object.assign(g, {evals: d.e, best: d.b, depth: d.d}); this.grade(); this.renderGame(); this.draw(); this.text(); this.paintEval();
+    Object.assign(g, {evals: d.e, best: d.b, depth: d.d, ...(row.x ? {bril: this.shine(row)} : {})}); this.grade(); this.renderGame(); this.draw(); this.text(); this.paintEval();
   },
   credit() {
     const g = this.G, has = g.evals.length > 1; $('r-full').textContent = has ? 'Review again, deeper' : 'Review this game'; $('r-full').disabled = !g.moves.length;

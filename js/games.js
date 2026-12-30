@@ -5,7 +5,7 @@ const Games = {
     tc: ['Speed', {bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid'}],
     res: ['Result', {1: 'Won', 0.5: 'Draw', 0: 'Lost'}],
     what: ['Show', {thrown: 'Winning, then lost', time: 'Lost on time', clean: 'No blunders', br: 'Brilliant move', pz: 'Has a puzzle'}],
-    age: ['Played in the last', {7: '7 days', 30: '30 days', 90: '90 days'}],
+    age: ['Played in the last', {7: '7 days', 14: '14 days', 30: '30 days', 90: '90 days'}],
     level: ['Opponent', {up: 'Rated above me', '0-699': 'Under 700', '700-899': '700–899', '900-1099': '900–1099', '1100-9999': '1100+'}],
     acc: ['Your accuracy', {'0-69': 'Under 70%', '70-79': '70–79%', '80-89': '80–89%', '90-100': '90%+'}],
     color: ['Your colour', {w: 'White', b: 'Black'}]

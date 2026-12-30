@@ -13,7 +13,7 @@ const Batch = {
       else if (e.key === this.KEY) { this.read(); if (this.s.paused) this.halt(); else this.start(); this.paint(); }
       else if (e.key?.startsWith('review-')) { const row = Review.row(e.key.slice(7)), d = row && Review.saved(row.id); if (d) { Review.credits(row, d); this.show(row); } }
     });
-    this.paint(); setTimeout(() => this.start(), 1500); // let the page settle first
+    this.paint(); setTimeout(() => { const old = this.missing().filter(g => Review.stale.has(g.id)); if (old.length && !this.s.paused) this.add(old.map(g => g.id)); else this.start(); }, 1500); // let the page settle first
   },
   read() { try { const s = JSON.parse(localStorage.getItem(this.KEY)); if (Array.isArray(s?.ids)) this.s = {ids: s.ids, total: +s.total || s.ids.length, paused: !!s.paused}; } catch (e) { /* storage blocked */ } },
   write() { try { localStorage.setItem(this.KEY, JSON.stringify(this.s)); } catch (e) { /* storage blocked: the list lives as long as the page */ } },
@@ -30,7 +30,7 @@ const Batch = {
   ok() { this.s.total = 0; this.write(); this.paint(); },
   halt() { for (const t of this.team) t.eng.stop(); this.now.clear(); this.paint(); this.cells(); },
   /* a half-reviewed game is kept too, so nothing is done twice */
-  part(id, n) { try { const p = JSON.parse(localStorage.getItem('part-' + id)); return p?.nodes === this.nodes && p.quick.evals.length === n + 1 && p.deep.k <= n ? p : null; } catch (e) { return null; } },
+  part(id, n) { try { const p = JSON.parse(localStorage.getItem('part-' + id)); return p?.v === Review.V && p.nodes === this.nodes && p.quick.evals.length === n + 1 && p.deep.k <= n ? p : null; } catch (e) { return null; } },
   save(id, p) { try { localStorage.setItem('part-' + id, JSON.stringify(p)); } catch (e) { /* no room: it would start this game again */ } },
   drop(id) { try { localStorage.removeItem('part-' + id); } catch (e) { /* storage blocked */ } this.s.ids = this.s.ids.filter(x => x !== id); this.now.delete(id); this.write(); },
 
@@ -57,6 +57,8 @@ const Batch = {
   },
   async shift(t) { for (let id; (id = this.next());) await this.one(t.eng, id); },
 
+  /* paused, or the engine stopped by itself: try once more, then leave the game out */
+  broke(id) { if (!this.s.paused && (this.tries[id] = (this.tries[id] || 0) + 1) > 1) { this.note = 'Some games could not be reviewed.'; this.drop(id); } this.now.delete(id); },
   async one(eng, id) {
     const at = {k: 0}; this.now.set(id, at); let row = Review.row(id); if (!row) { Review.loadAdded(); row = Review.row(id); }
     if (!row?.raw || row.s) return this.drop(id);
@@ -64,10 +66,11 @@ const Batch = {
       const b = new Chess(), moves = row.raw.moves, fens = [b.fen(), ...moves.map(u => (b.move(uciMove(u)), b.fen()))], n = moves.length;
       const facts = a => { const best = moves.map((m, i) => a.best[i] || m), g = {moves, fens, evals: a.evals, best, depth: a.depth}; g.grades = gradeGame(g); return g; };
       const old = this.part(id, n), quick = old?.quick || await Review.search(eng, fens, this.QUICK); let k0 = null;
-      const deep = quick && await Review.search(eng, fens, this.nodes, (k, p) => { if (k0 != null) this.speed = [...this.speed.slice(-40), Date.now()]; k0 = k; at.k = (n - k) / (n + 1); this.save(id, {quick, deep: p, nodes: this.nodes}); this.tick(row); }, old?.deep);
-      if (!deep) { if (!this.s.paused && (this.tries[id] = (this.tries[id] || 0) + 1) > 1) { this.note = 'Some games could not be reviewed.'; this.drop(id); } this.now.delete(id); return; } // paused, or the engine stopped by itself
+      const deep = quick && await Review.search(eng, fens, this.nodes, (k, p) => { if (k0 != null) this.speed = [...this.speed.slice(-40), Date.now()]; k0 = k; at.k = (n - k) / (n + 1); this.save(id, {v: Review.V, quick, deep: p, nodes: this.nodes}); this.tick(row); }, old?.deep);
+      if (!deep) return this.broke(id);
+      const g = {...facts(deep), clocks: row.raw.clocks}; g.x = await Brilliant.find(eng, row, g); if (!g.x) return this.broke(id);
       const q = facts(quick), f = gameFacts(q.evals, q.grades, row.color, row.res);
-      if (!Review.keep(row, facts(deep), [f.acc, f.oa, f.p])) this.note = 'This browser has no room left, so new reviews are gone when you close the page.';
+      if (!Review.keep(row, g, [f.acc, f.oa, f.p])) this.note = 'This browser has no room left, so new reviews are gone when you close the page.';
       this.drop(id); this.show(row); this.paint();
     } catch (e) {
       console.warn('review of ' + id + ' failed', e);

@@ -7,7 +7,7 @@ const Sift = {
     level: ['Opponent', {up: 'Rated above me', '0-699': 'Under 700', '700-899': '700–899', '900-1099': '900–1099', '1100-9999': '1100+'}],
     tc: ['Speed', {bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid'}],
     res: ['Result', {0: 'Lost', 0.5: 'Draw', 1: 'Won'}],
-    age: ['Played in the last', {7: '7 days', 30: '30 days', 90: '90 days'}],
+    age: ['Played in the last', {7: '7 days', 14: '14 days', 30: '30 days', 90: '90 days'}],
     done: ['Progress', {no: 'Not solved', due: 'Due for review', yes: 'Solved'}]
   },
   open: {},
@@ -72,14 +72,14 @@ class Gallery {
     new IntersectionObserver(es => { if (es[0].isIntersecting) this.more(); }, {rootMargin: '600px'}).observe(this.end);
   }
   get set() { return this.sets[this.cur]; }
-  show(id) { if (this.sets[id]) this.cur = id; this.render(); }
+  show(id) { if (id === 'brilliants') id = 'played'; if (this.sets[id]) this.cur = id; this.render(); } // brilliants: an older address
   defs() { const g = this.set.group; return {...(g ? {group: [g.name, g.values()]} : {}), ...Sift.FILTERS}; }
   opts(skip) { return {key: this.set.key, group: this.set.group?.of, skip}; }
   list(id = this.cur) { const was = this.cur; this.cur = id; const s = this.set, r = s.plain ? s.items : Sift.apply(id, s.items, this.opts()); this.cur = was; return r; }
 
   /* onlyBar: the filters were just opened or closed, so leave the cards alone */
   render(onlyBar) {
-    const s = this.set, L = this.cur, a = this.list();
+    const s = this.set, L = this.cur; if (!s.plain) Sift.state(L, s.sort); const a = this.list();
     const seg = `<div class="seg" role="group" aria-label="${this.title}">${Object.entries(this.sets).map(([k, x]) => `<a href="#${this.el.id}/${k}"${k === L ? ' aria-current="true"' : ''}>${esc(x.name)}<small>${x.items.length}</small></a>`).join('')}</div>`;
     const go = a.length ? `<a class="go" href="${s.href(s.plain ? s.next() : Sift.next(a, null, s.key, s.all) || a[0])}">${esc(s.go || 'Start training')}</a>` : '';
     let draw, h = `<header class="bar"><h1>${this.title}</h1>${seg}${go}</header>`;
@@ -125,8 +125,8 @@ const GameCard = {
   /* everything the site has from one game, in move order */
   moments(gid) {
     const T = Tactics.data, no = p => Math.floor(p.ply / 2) + 1, of = (a, to, f, k) => a.filter(p => p.gid === gid).map(p => ({p, k, href: `#${to}/${p.id}`, no: no(p), text: f(p)}));
-    return [...of(T.brilliants, 'puzzle', p => 'You played ' + p.san + '!!', 'brilliant'), ...of(T.mates, 'puzzle', p => 'You missed mate in ' + p.n, 'miss'), ...of(T.puzzles, 'puzzle', p => 'You missed a ' + (p.kind === 'sac' ? p.motif.toLowerCase() : 'combination'), 'miss'),
+    return [...of(Brilliant.list('played'), 'puzzle', p => 'You played ' + p.san + '!!', 'brilliant'), ...of(Brilliant.list('missed'), 'puzzle', () => 'You missed a brilliant move', 'miss'), ...of(T.mates, 'puzzle', p => 'You missed mate in ' + p.n, 'miss'), ...of(T.puzzles, 'puzzle', () => 'You missed a combination', 'miss'),
       ...of(Endgames.data.mine, 'endgame', p => p.goal === 'win' ? 'You let a won endgame go' : 'You let a drawn endgame go', 'mistake')].sort((a, b) => a.p.ply - b.p.ply);
   },
-  linked() { return this.has ??= new Set([...Tactics.data.brilliants, ...Tactics.data.mates, ...Tactics.data.puzzles, ...Endgames.data.mine].map(p => p.gid)); }
+  linked() { const n = Brilliant.list('played').length + Brilliant.list('missed').length; if (n === this.n) return this.has; this.n = n; return this.has = new Set([...Brilliant.list('played'), ...Brilliant.list('missed'), ...Tactics.data.mates, ...Tactics.data.puzzles, ...Endgames.data.mine].map(p => p.gid)); }
 };

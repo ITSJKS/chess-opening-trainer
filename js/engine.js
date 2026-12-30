@@ -110,7 +110,7 @@ const Engine = {
       j.res(j.dead ? null : {lines: j.lines.filter(Boolean), best: b === '(none)' ? null : b});
       return this.pump();
     }
-    const m = /^info depth (\d+) .*?multipv (\d+) score (cp|mate) (-?\d+)(?! (?:lower|upper)bound).*? pv (.+)$/.exec(t);
+    const m = /^info depth (\d+) .*?multipv (\d+) score (cp|mate) (-?\d+)\b(?! (?:lower|upper)bound).*? pv (.+)$/.exec(t);
     if (!m) return;
     const v = +m[4] * j.side;
     j.lines[m[2] - 1] = {depth: +m[1], e: m[3] === 'mate' ? '#' + v : v, pv: m[5].trim().split(' ')};

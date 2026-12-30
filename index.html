@@ -11,9 +11,9 @@ addEventListener('error', e => { if (e.target.tagName === 'SCRIPT') document.get
 try { if (!self.crossOriginIsolated && isSecureContext && top === self && navigator.serviceWorker) navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => { if (!sessionStorage.cores) { sessionStorage.cores = 1; location.reload(); } }).catch(() => {}); } catch (e) { /* not allowed here: the standard engine still works */ }
 </script>
 <link rel="preload" href="css/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/pieces.css?v=c9069a94">
-<link rel="stylesheet" href="css/app.css?v=c9069a94">
-<link rel="stylesheet" href="css/views.css?v=c9069a94">
+<link rel="stylesheet" href="css/pieces.css?v=537751d1">
+<link rel="stylesheet" href="css/app.css?v=537751d1">
+<link rel="stylesheet" href="css/views.css?v=537751d1">
 </head>
 <body>
 <header class="side">
@@ -138,19 +138,20 @@ try { if (!self.crossOriginIsolated && isSecureContext && top === self && naviga
  <p id="r-loadmsg" class="help" aria-live="polite"></p>
 </dialog>
 
-<script src="js/chess.min.js?v=c9069a94"></script>
-<script src="js/core.js?v=c9069a94"></script>
-<script src="js/board.js?v=c9069a94"></script>
-<script src="js/engine.js?v=c9069a94"></script>
-<script src="js/draw.js?v=c9069a94"></script>
-<script src="js/sift.js?v=c9069a94"></script>
-<script src="js/openings.js?v=c9069a94"></script>
-<script src="js/tactics.js?v=c9069a94"></script>
-<script src="js/endgames.js?v=c9069a94"></script>
-<script src="js/review.js?v=c9069a94"></script>
-<script src="js/games.js?v=c9069a94"></script>
-<script src="js/batch.js?v=c9069a94"></script>
-<script src="js/home.js?v=c9069a94"></script>
-<script src="js/app.js?v=c9069a94"></script>
+<script src="js/chess.min.js?v=537751d1"></script>
+<script src="js/core.js?v=537751d1"></script>
+<script src="js/board.js?v=537751d1"></script>
+<script src="js/engine.js?v=537751d1"></script>
+<script src="js/draw.js?v=537751d1"></script>
+<script src="js/sift.js?v=537751d1"></script>
+<script src="js/openings.js?v=537751d1"></script>
+<script src="js/brilliant.js?v=537751d1"></script>
+<script src="js/tactics.js?v=537751d1"></script>
+<script src="js/endgames.js?v=537751d1"></script>
+<script src="js/review.js?v=537751d1"></script>
+<script src="js/games.js?v=537751d1"></script>
+<script src="js/batch.js?v=537751d1"></script>
+<script src="js/home.js?v=537751d1"></script>
+<script src="js/app.js?v=537751d1"></script>
 </body>
 </html>
