@@ -15,7 +15,10 @@ const Batch = {
     });
     this.paint(); setTimeout(() => { const old = this.missing().filter(g => Review.stale.has(g.id)); if (old.length && !this.s.paused) this.add(old.map(g => g.id)); else this.start(); }, 1500); // let the page settle first
   },
-  read() { try { const s = JSON.parse(localStorage.getItem(this.KEY)); if (Array.isArray(s?.ids)) this.s = {ids: s.ids, total: +s.total || s.ids.length, paused: !!s.paused}; } catch (e) { /* storage blocked */ } },
+  read() { try { const s = JSON.parse(localStorage.getItem(this.KEY)); if (Array.isArray(s?.ids)) this.s = {ids: s.ids, total: +s.total || s.ids.length, paused: !!s.paused}; } catch (e) { /* storage blocked */ }
+    const old = this.s.ids.filter(id => { const g = Review.row(id); return g && !g.raw; }); // they came with the site meanwhile, already reviewed
+    if (old.length) { this.s.ids = this.s.ids.filter(id => !old.includes(id)); this.s.total = this.s.ids.length ? this.s.total - old.length : 0; this.write(); }
+  },
   write() { try { localStorage.setItem(this.KEY, JSON.stringify(this.s)); } catch (e) { /* storage blocked: the list lives as long as the page */ } },
   has(id) { return !!id && this.s.ids.includes(id); },
   missing() { return Review.index.games.filter(g => g.raw && !g.s); },
@@ -98,7 +101,7 @@ const Batch = {
     const {ids, total, paused} = this.s, n = ids.length, done = total - n, miss = this.missing().filter(g => !ids.includes(g.id)).length, games = k => k === 1 ? '1 game' : k + ' games', el = $('g-queue'), note = this.note ? ` ${this.note}` : ''; let h = '';
     const bar = (b, t, btn) => `<div><b>${b}</b><span>${t}${note}</span></div>${n ? `<progress max="${total}" value="${done + ids.reduce((a, id) => a + (this.now.get(id)?.k || 0), 0)}" aria-label="Games reviewed"></progress>` : ''}${btn}`;
     if (n && paused) h = bar('Review paused', `${done} of ${total} done.`, '<button type="button" class="btn" data-q="resume">Continue</button>');
-    else if (n && this.on && !this.mine) h = bar(`Reviewing ${games(total)}`, `${done} done. Another tab is doing the work.`, '');
+    else if (n && this.on && !this.mine) h = bar(`Reviewing ${games(total)}`, `${done} done. Another open tab of this site is doing the work. Close that tab to carry on here.`, '');
     else if (n) h = bar(`Reviewing ${games(total)}`, `${done} done${this.left()}. Keep this page open. It is fastest in front, because browsers slow down hidden tabs.`, '<button type="button" class="btn" data-q="pause">Pause</button>');
     else if (miss) h = bar(`${games(miss)} not reviewed yet`, 'Stockfish can grade them in the background.', `<button type="button" class="go" data-q="all">Review ${miss === 1 ? 'it' : 'all ' + miss}</button>`);
     else if (total) h = bar(total === 1 ? 'Your new game is reviewed' : `All ${total} new games are reviewed`, 'Open any of them to see its report.', '<button type="button" class="btn" data-q="ok">OK</button>');

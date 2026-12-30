@@ -75,11 +75,11 @@ class Gallery {
   show(id) { if (id === 'brilliants') id = 'played'; if (this.sets[id]) this.cur = id; this.render(); } // brilliants: an older address
   defs() { const g = this.set.group; return {...(g ? {group: [g.name, g.values()]} : {}), ...Sift.FILTERS}; }
   opts(skip) { return {key: this.set.key, group: this.set.group?.of, skip}; }
-  list(id = this.cur) { const was = this.cur; this.cur = id; const s = this.set, r = s.plain ? s.items : Sift.apply(id, s.items, this.opts()); this.cur = was; return r; }
+  list(id = this.cur) { const was = this.cur; this.cur = id; const s = this.set; if (!s.plain) Sift.state(id, s.sort); const r = s.plain ? s.items : Sift.apply(id, s.items, this.opts()); this.cur = was; return r; }
 
   /* onlyBar: the filters were just opened or closed, so leave the cards alone */
   render(onlyBar) {
-    const s = this.set, L = this.cur; if (!s.plain) Sift.state(L, s.sort); const a = this.list();
+    const s = this.set, L = this.cur, a = this.list();
     const seg = `<div class="seg" role="group" aria-label="${this.title}">${Object.entries(this.sets).map(([k, x]) => `<a href="#${this.el.id}/${k}"${k === L ? ' aria-current="true"' : ''}>${esc(x.name)}<small>${x.items.length}</small></a>`).join('')}</div>`;
     const go = a.length ? `<a class="go" href="${s.href(s.plain ? s.next() : Sift.next(a, null, s.key, s.all) || a[0])}">${esc(s.go || 'Start training')}</a>` : '';
     let draw, h = `<header class="bar"><h1>${this.title}</h1>${seg}${go}</header>`;

@@ -105,6 +105,11 @@ const Review = {
     try { localStorage.setItem('games-added', JSON.stringify(a)); return true; } catch (e) { return false; }
   },
 
+  /* Chess.com releases finished games late: when you last played, if that is after your newest game here */
+  async waiting(get) {
+    try { const s = await get('https://api.chess.com/pub/player/' + encodeURIComponent(this.index.user) + '/stats'), t = Math.max(...['chess_bullet', 'chess_blitz', 'chess_rapid'].map(k => s[k]?.last?.date || 0)); return t > this.index.games[0].end + 120 ? new Date(t * 1000).toLocaleTimeString('en', {hour: 'numeric', minute: '2-digit'}) : null; }
+    catch (e) { return null; }
+  },
   /* new games straight from Chess.com: only possible where the page may reach the internet */
   async checkNew() {
     const say = m => { $('r-loadmsg').textContent = m; }; say('Checking Chess.com…'); $('r-check').disabled = true;
@@ -120,7 +125,8 @@ const Review = {
       this.index.games.sort((x, y) => y.end - x.end); const n = ids.length, kept = !n || this.saveAdded(), games = n === 1 ? '1 new game' : n + ' new games';
       if (n && $('r-auto').checked) Batch.add(this.index.games.filter(g => ids.includes(g.id)).map(g => g.id)); // newest first
       if (App.view === 'games') Games.render(); Batch.paint();
-      say((n ? `${games} added to the top of your list.${$('r-auto').checked ? ` Stockfish is reviewing ${n === 1 ? 'it' : 'them'} now. You can close this and do something else.` : ''}` : 'No new games since the last import.') + (kept ? '' : ' There was no room to save them, so they will be gone when you close this page.'));
+      const late = await this.waiting(get), more = late ? ` You played again until ${late}, but Chess.com has not released those games yet. Try again later, or paste one below.` : '';
+      say((n ? `${games} added to the top of your list.${$('r-auto').checked ? ` Stockfish is reviewing ${n === 1 ? 'it' : 'them'} now. You can already open ${n === 1 ? 'it' : 'them'} and play through the moves.` : ''}` : late ? 'No new games to import.' : 'No new games since the last import.') + more + (kept ? '' : ' There was no room to save them, so they will be gone when you close this page.'));
     } catch (e) { console.warn(e); say("Chess.com did not answer. Try again in a minute, or paste a game below."); }
     finally { $('r-check').disabled = false; }
   },
