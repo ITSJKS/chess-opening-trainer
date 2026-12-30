@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Opening trainer</title>
-<meta name="claude:search" content="A chess training app built from one player's own games. It reviews every game with graded moves, brilliant-move badges, an evaluation bar and live Stockfish lines; turns missed sacrifices and combinations into puzzles; and drills six prepared openings with spaced repetition. A green and cream board on a dark charcoal layout. Also known as a game review, tactics trainer or repertoire trainer.">
+<meta name="claude:search" content="A chess training app built from one player's own games. Every puzzle can be sorted and filtered by date, difficulty and opponent rating, and opens the whole game it came from. It reviews every game with accuracy scores, graded moves, brilliant-move badges, an evaluation bar and live Stockfish lines; turns missed sacrifices, combinations and checkmates into puzzles, with each mating technique explained; teaches 22 endgames with theory, guided moves and practice against Stockfish; and drills six prepared openings with spaced repetition. A green and cream board on a dark charcoal layout. Also known as a game review, tactics trainer, checkmate pattern trainer, endgame course or repertoire trainer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
@@ -17,6 +17,7 @@
  <nav id="tabs" aria-label="Views">
   <a href="#analysis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m6 10V4m6 16v-7m5 7H2"/></svg>Review</a>
   <a href="#tactics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Tactics</a>
+  <a href="#endgames"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v5m-2-3h4M8 20h8M7 17c-3-2-5-5-3-8 2-2 6-1 8 2 2-3 6-4 8-2 2 3 0 6-3 8zm-1 5h12"/></svg>Endgames</a>
   <a href="#openings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zm0 0v14"/></svg>Openings</a>
  </nav>
  <p class="chips"><span><b id="st-due">0</b> due</span><span><b id="st-today">0/0</b> today</span></p>
@@ -34,7 +35,9 @@
   <div class="tabs" role="tablist"><button type="button" data-tab="review">Review</button><button type="button" data-tab="games">Games</button><button type="button" data-tab="import">Add game</button></div>
   <div class="pane" data-pane="review">
    <div class="coach"><u id="r-ico"></u><div><h2 id="r-name">Loading your latest game…</h2><p id="r-msg" aria-live="polite"></p></div></div>
+   <p id="r-chap" class="help"></p>
    <div id="r-sum" class="sum" hidden></div>
+   <div id="r-moments" class="filters moments" aria-label="Puzzles from this game" hidden></div>
    <p id="r-var" class="var"></p>
    <div id="r-lines" class="lines"></div>
    <ol id="r-moves" class="sheet"></ol>
@@ -45,9 +48,9 @@
    <div class="opts"><label><input type="checkbox" id="r-engine">Live engine</label><label>Opponent level <select id="r-level"><option value="0">1</option><option value="3" selected>2</option><option value="7">3</option><option value="12">4</option><option value="20">5</option></select></label></div>
   </div>
   <div class="pane" data-pane="games" hidden>
-   <p id="r-chap" class="help"></p>
    <input id="r-q" type="search" placeholder="Search opponent or opening" aria-label="Search games">
-   <div class="find"><select id="r-tc" aria-label="Time control"><option value="">All speeds</option><option value="bullet">Bullet</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option></select><select id="r-res" aria-label="Result"><option value="">All results</option><option value="1">Won</option><option value="0.5">Drawn</option><option value="0">Lost</option><option value="!!">With a brilliant move</option></select></div>
+   <div class="find"><select id="r-tc" aria-label="Time control"><option value="">All speeds</option><option value="bullet">Bullet</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option></select><select id="r-res" aria-label="Result"><option value="">All results</option><option value="1">Won</option><option value="0.5">Drawn</option><option value="0">Lost</option><option value="!!">With a brilliant move</option><option value="pz">With a puzzle</option></select></div>
+   <div class="find"><select id="r-sort" aria-label="Sort games"><option value="">Newest first</option><option value="best">Best accuracy</option><option value="worst">Worst accuracy</option><option value="strong">Strongest opponent</option><option value="weak">Weakest opponent</option></select><select id="r-op" aria-label="Opponent rating"><option value="">Any opponent</option><option value="up">Rated above me</option><option value="0-699">Under 700</option><option value="700-899">700 to 899</option><option value="900-1099">900 to 1099</option><option value="1100-9999">1100 and up</option></select></div>
    <p id="r-n" class="help"></p>
    <div id="r-list" class="rows"></div>
    <button id="r-more" type="button" class="more">Show more</button>
@@ -64,12 +67,34 @@
 <section data-view="tactics" hidden>
  <div class="bd"><p class="player" id="t-top"></p><div id="t-board" aria-label="Chess board"></div><p class="player" id="t-bot"></p></div>
  <aside class="panel">
-  <div class="tabs" role="tablist"><button type="button" data-tab="puzzles">You missed</button><button type="button" data-tab="played">Your brilliant moves</button></div>
+  <div class="tabs" role="tablist"><button type="button" data-tab="puzzles">Combinations</button><button type="button" data-tab="mates">Missed mates</button><button type="button" data-tab="played">Brilliant</button></div>
   <div class="coach"><u id="t-ico"></u><div><h2 id="t-name"></h2><p id="t-msg" aria-live="polite"></p></div></div>
   <div id="t-after" class="note" hidden><b id="t-sol"></b><p id="t-why"></p></div>
-  <div class="btns"><button id="t-next" type="button">Next</button><button id="t-hint" type="button">Hint</button><button id="t-show" type="button">Solution</button><button id="t-game" type="button">Open the game</button></div>
-  <div class="pane" data-pane="puzzles"><div id="t-motifs" class="filters"></div><p id="t-count" class="help"></p><div id="t-list" class="rows"></div></div>
-  <div class="pane" data-pane="played" hidden><p id="t-lesson" class="help"></p><div id="t-played" class="rows"></div></div>
+  <div class="btns"><button id="t-next" type="button">Next</button><button id="t-hint" type="button">Hint</button><button id="t-show" type="button">Solution</button></div>
+  <div id="t-game" class="game" hidden></div>
+  <div class="pane" data-pane="puzzles"><div id="t-sift" class="sift"></div><div id="t-motifs" class="filters"></div><p id="t-count" class="help"></p><div id="t-list" class="rows"></div></div>
+  <div class="pane" data-pane="mates" hidden><div id="t-msift" class="sift"></div><div id="t-techs" class="filters"></div><div id="t-tech" class="card" hidden><h2 id="t-tn"></h2><h3>When to look for it</h3><p id="t-ts"></p><h3>How it works</h3><p id="t-th"></p><button id="t-demo" type="button" class="more">Show the pattern</button></div><p id="t-mcount" class="help"></p><div id="t-mates" class="rows"></div></div>
+  <div class="pane" data-pane="played" hidden><div id="t-bsift" class="sift"></div><p id="t-lesson" class="help"></p><div id="t-played" class="rows"></div></div>
+ </aside>
+</section>
+
+<section data-view="endgames" hidden>
+ <div class="bd"><p class="player" id="e-top"></p><div id="e-board" aria-label="Chess board"></div><p class="player" id="e-bot"></p></div>
+ <aside class="panel">
+  <div class="tabs" role="tablist"><button type="button" data-tab="lessons">Theory lessons</button><button type="button" data-tab="mine">Your endgames</button></div>
+  <div class="coach"><u id="e-ico"></u><div><h2 id="e-name"></h2><p id="e-msg" aria-live="polite"></p></div></div>
+  <div id="e-promo" class="btns" hidden><button type="button" data-p="q">Queen</button><button type="button" data-p="r">Rook</button><button type="button" data-p="b">Bishop</button><button type="button" data-p="n">Knight</button></div>
+  <div class="btns"><button id="e-next" type="button">Next</button><button id="e-hint" type="button">Hint</button><button id="e-show" type="button">Show move</button><button id="e-again" type="button">Restart</button></div>
+  <div id="e-game" class="game" hidden></div>
+  <div class="pane" data-pane="lessons">
+   <div class="modes" id="e-modes" role="group" aria-label="Mode"><button type="button" data-m="guide">Learn the moves</button><button type="button" data-m="play">Play Stockfish</button></div>
+   <div class="card"><h2 id="e-title"></h2><div id="e-idea"></div><h3>Remember</h3><ul id="e-rules"></ul></div>
+   <div id="e-list" class="rows"></div>
+  </div>
+  <div class="pane" data-pane="mine" hidden>
+   <div class="card"><h2 id="e-mtitle"></h2><p id="e-mtext"></p><p id="e-mtip"></p><p id="e-mline" class="var" hidden></p><button id="e-learn" type="button" class="more">Learn the theory</button></div>
+   <div id="e-sift" class="sift"></div><div id="e-kinds" class="filters"></div><div id="e-mine" class="rows"></div>
+  </div>
  </aside>
 </section>
 
@@ -103,13 +128,15 @@
  </aside>
 </section>
 </main>
-<footer>Grades: Stockfish 18 on your Mac. Live engine: <a href="https://github.com/nmrugg/stockfish.js">Stockfish.js 19</a> (<a href="engine/COPYING.txt">GPL v3</a>). Pieces: Staunty by sadsnake1 (<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>). Progress is saved in this browser.</footer>
+<footer>Grades: Stockfish 18 on your Mac. Live engine: <a href="https://github.com/nmrugg/stockfish.js">Stockfish.js 19</a> (<a href="engine/COPYING.txt">GPL v3</a>). Pieces: Staunty by sadsnake1 (<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>). Endgame lessons checked with the Lichess tablebase. Progress is saved in this browser.</footer>
 <script src="js/chess.min.js"></script>
 <script src="js/core.js"></script>
 <script src="js/board.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/sift.js"></script>
 <script src="js/openings.js"></script>
 <script src="js/tactics.js"></script>
+<script src="js/endgames.js"></script>
 <script src="js/review.js"></script>
 <script src="js/app.js"></script>
 </body>

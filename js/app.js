@@ -18,12 +18,13 @@ const App = {
   },
 
   show(v, push = true) {
-    if (!['openings', 'tactics', 'analysis'].includes(v)) v = 'analysis';
+    if (!['openings', 'tactics', 'endgames', 'analysis'].includes(v)) v = 'analysis';
     this.view = v;
     document.querySelectorAll('[data-view]').forEach(s => { s.hidden = s.dataset.view !== v; });
     document.querySelectorAll('#tabs a').forEach(a => { if (a.hash === '#' + v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (push && location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
     if (v !== 'openings') Openings.stopClock();
+    if (v === 'endgames' && !Endgames.cur) Endgames.open(Endgames.data.lessons.find(l => !Endgames.known(l)) || Endgames.data.lessons[0]);
     if (v === 'tactics' && !Tactics.cur) Tactics.open(Tactics.pick());
     if (v === 'analysis') { if (!Review.G && !Review.opening) Review.openGame(Review.index.games[0].id, null); } else Engine.cancelLive();
   },
@@ -39,7 +40,7 @@ const App = {
     if (e.target.closest('input,textarea,select') || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase(), click = id => { const b = $(id); if (!b.hidden && !b.disabled) { e.preventDefault(); b.click(); } };
     if (this.view === 'analysis') { const m = {arrowleft: 'r-prev', arrowright: 'r-nextm', home: 'r-first', end: 'r-last', f: 'r-flip', m: 'r-err'}[k]; if (m) click(m); return; }
-    const p = this.view === 'openings' ? 'o-' : 't-', V = this.view === 'openings' ? Openings : Tactics;
+    const [p, V] = {openings: ['o-', Openings], endgames: ['e-', Endgames]}[this.view] || ['t-', Tactics];
     if (k === 'h') click(p + 'hint'); else if (k === 's') click(p + 'show');
     else if ((k === 'enter' || k === 'n') && V.done && !e.target.closest('button,a,summary')) click(p + 'next');
   },
@@ -47,7 +48,7 @@ const App = {
   async boot(saved) {
     Store.load();
     document.querySelectorAll('.tabs').forEach(t => { const v = t.closest('section').dataset.view; t.onclick = e => { const b = e.target.closest('[data-tab]'); if (b) this.tab(v, b.dataset.tab); }; this.tab(v, t.firstElementChild.dataset.tab); });
-    try { await Promise.all([Openings.init(), Tactics.init(), Review.init()]); }
+    try { Review.ready = Review.init(); await Promise.all([Openings.init(), Tactics.init(), Endgames.init(), Review.ready]); Review.renderList(); }
     catch (e) { $('boot').textContent = 'The training data did not load. Reload the page to try again.'; console.error(e); return; }
     $('boot').hidden = true;
     Openings.render(); Openings.setMode(Store.s.mode || 'drill'); this.stats();

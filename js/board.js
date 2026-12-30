@@ -12,7 +12,7 @@ class Board {
     el.addEventListener('pointercancel', () => { this.drag = null; this.draw(); });
   }
 
-  /* opt: last [from,to], arrows [{from,to,c}], badge {sq,k}, hint sq, flash [sq,cls], can 'w' | 'b' | 'both' | null */
+  /* opt: last [from,to], arrows [{from,to,c}], badge {sq,k}, hint sq, flash [sq,cls], marks [sq], can 'w' | 'b' | 'both' | null */
   show(game, flip, opt = {}) { this.game = game; this.flip = flip; this.opt = opt; this.sel = null; this.draw(); }
 
   mine(sq) {
@@ -34,6 +34,7 @@ class Board {
       if (r === rows[0]) cls.push('roof');
       if (this.sel === sq) cls.push('sel');
       if (o.hint === sq) cls.push('hint');
+      if (o.marks && o.marks.includes(sq)) cls.push('mk');
       if (pc && pc.type === 'k' && pc.color === inCheck) cls.push('chk');
       if (targets.includes(sq)) cls.push(pc ? 'cap' : 'tgt');
       if (o.flash && o.flash[0] === sq) cls.push(o.flash[1]);

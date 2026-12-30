@@ -3,7 +3,7 @@ const Review = {
   index: null, months: {}, G: null, opening: null, i: 0, side: [], flip: false, live: null, retry: null, vs: null, shown: 40, token: 0,
 
   async init() {
-    this.index = await (await fetch('data/games.json')).json();
+    this.index = await (await fetch('data/games.json')).json(); this.rows = new Map(this.index.games.map(g => [g.id, g]));
     this.board = new Board($('r-board'), m => this.played(m));
     const on = (id, f) => { $(id).onclick = f; };
     on('r-first', () => this.go(0)); on('r-prev', () => this.back()); on('r-nextm', () => this.forward()); on('r-last', () => this.go(this.G.moves.length));
@@ -19,9 +19,10 @@ const Review = {
     $('r-graph').onclick = e => { const r = $('r-graph').getBoundingClientRect(); this.go(Math.round((e.clientX - r.left) / r.width * (this.G.evals.length - 1))); };
     $('r-list').onclick = e => { const b = e.target.closest('[data-g]'); if (b) { this.openGame(b.dataset.g, null); App.tab('analysis', 'review'); App.toBoard('r-board'); } };
     on('r-more', () => { this.shown += 40; this.renderList(); });
-    for (const id of ['r-q', 'r-tc', 'r-res']) $(id).oninput = () => { this.shown = 40; this.renderList(); };
-    this.renderList();
+    for (const id of ['r-q', 'r-tc', 'r-res', 'r-op', 'r-sort']) $(id).oninput = () => { this.shown = 40; this.renderList(); };
+    $('r-moments').onclick = e => { const b = e.target.closest('[data-n]'); if (b) GameCard.go(this.moments[+b.dataset.n]); };
   },
+  row(id) { return this.rows.get(id); },
 
   /* ---- loading ---- */
   async openGame(id, ply) {
@@ -92,7 +93,7 @@ const Review = {
       for (const u of a) for (const g of (await (await fetch(u)).json()).games) {
         const id = g.url.split('/').pop(); if (have.has(id) || g.rules !== 'chess' || !g.pgn) continue;
         const p = this.parsePgn(g.pgn); if (!p || !p.color) continue;
-        this.index.games.push({id, end: g.end_time, color: p.color, tc: g.time_class, my: p.my, op: p.op, opp: p.opp, res: p.res, eco: (g.eco || '').split('/').pop().replace(/-/g, ' '), n: p.raw.moves.length, raw: p.raw}); n++;
+        const row = {id, end: g.end_time, color: p.color, tc: g.time_class, my: p.my, op: p.op, opp: p.opp, res: p.res, eco: (g.eco || '').split('/').pop().replace(/-/g, ' '), n: p.raw.moves.length, raw: p.raw}; this.index.games.push(row); this.rows.set(id, row); n++;
       }
       this.index.games.sort((x, y) => y.end - x.end); this.renderList();
       say(n ? `${n} new ${n === 1 ? 'game' : 'games'} added to the list.` : 'No new games since the last import.');
@@ -242,7 +243,9 @@ const Review = {
 
   renderGame() {
     const g = this.G, r = g.row, has = g.evals.length > 1;
-    $('r-chap').textContent = r ? `${r.tc || 'Game'}${r.end ? ' · ' + App.date(r.end) : ''} · ${r.res === 1 ? 'you won' : r.res === .5 ? 'draw' : 'you lost'}${r.eco ? ' · ' + r.eco : ''}` : 'Analysis board';
+    $('r-chap').textContent = r ? `You ${GameCard.word(r.res)} · ${App.cap(r.tc)}${r.end ? ' · ' + App.date(r.end) : ''}${r.eco ? ' · ' + r.eco : ''}` : 'Analysis board';
+    this.moments = r ? GameCard.moments(r.id) : []; $('r-moments').hidden = !this.moments.length;
+    $('r-moments').innerHTML = this.moments.map((m, i) => `<button type="button" data-n="${i}"><u style="background:${GRADES[m.k].c}">${GRADES[m.k].s}</u>${esc(m.text)}</button>`).join('');
     $('r-left').textContent = g.left; $('r-full').hidden = has || !g.moves.length; $('r-err').hidden = !has; $('r-sum').hidden = !has; $('r-graph').hidden = !has;
     let h = '';
     for (let k = 0; k < g.moves.length; k += 2) h += `<li><i>${k / 2 + 1}.</i>` + [k, k + 1].filter(j => g.sans[j]).map(j => { const x = g.grades[j]; return `<button type="button" data-i="${j + 1}"${x && LOUD.has(x.k) ? ` style="color:color-mix(in srgb,${GRADES[x.k].c} 72%,#fff)"` : ''}>${esc(g.sans[j])}${x && LOUD.has(x.k) ? `<u>${GRADES[x.k].s}</u>` : ''}</button>`; }).join('') + '</li>';
@@ -251,7 +254,8 @@ const Review = {
     const cnt = (k, s) => g.grades.filter((x, j) => x && j % 2 === s && x.k === k).length, f = s => { const a = gameAccuracy(g.grades, s); return a == null ? '–' : a.toFixed(0) + '%'; };
     const me = r ? (r.color === 'w' ? 0 : 1) : 0, names = r ? ['You', r.opp] : ['White', 'Black'];
     const row = (name, s) => `<div><b>${f(s)}</b><span>${esc(name)}</span><p>${Object.entries(GRADES).filter(([k]) => k !== 'good' && k !== 'book' && cnt(k, s)).map(([k, x]) => `<i title="${x.t}"><u style="background:${x.c}">${x.s}</u>${cnt(k, s)}</i>`).join('')}</p></div>`;
-    $('r-sum').innerHTML = row(names[0], me) + row(names[1], 1 - me);
+    const part = (name, a, b) => { const v = gameAccuracy(g.grades.map((x, j) => j >= a && j < b ? x : null), me); return v == null ? '' : `<span>${name} <b>${v.toFixed(0)}%</b></span>`; };
+    $('r-sum').innerHTML = row(names[0], me) + (r ? `<p class="parts">${part('Moves 1–12', 0, 24)}${part('13–30', 24, 60)}${part('31 on', 60, 999)}</p>` : '') + row(names[1], 1 - me);
     const E = g.evals.filter(e => e != null), n = Math.max(1, E.length - 1), y = e => 100 - Score.win(Score.cp(e));
     $('r-graph').innerHTML = `<svg viewBox="0 0 ${n} 100" preserveAspectRatio="none"><path d="M0,100L${E.map((e, j) => j + ',' + y(e).toFixed(1)).join('L')}L${n},100z"/><line x1="0" x2="${n}" y1="50" y2="50"/></svg>`
       + g.grades.map((x, j) => x && (BAD.has(x.k) || x.k === 'brilliant' || x.k === 'great') ? `<i style="left:${100 * (j + 1) / n}%;top:${y(g.evals[j + 1])}%;background:${GRADES[x.k].c}"></i>` : '').join('') + '<b id="r-cur"></b>';
@@ -259,8 +263,10 @@ const Review = {
   cursor() { const c = $('r-cur'); if (c) c.style.left = 100 * this.i / Math.max(1, this.G.evals.filter(e => e != null).length - 1) + '%'; },
 
   renderList() {
-    const q = $('r-q').value.trim().toLowerCase(), tc = $('r-tc').value, rs = $('r-res').value;
-    const L = this.index.games.filter(g => (!tc || g.tc === tc) && (!rs || (rs === '!!' ? g.br : String(g.res) === rs)) && (!q || (g.opp + ' ' + g.eco).toLowerCase().includes(q)));
+    const q = $('r-q').value.trim().toLowerCase(), tc = $('r-tc').value, rs = $('r-res').value, lv = $('r-op').value, by = $('r-sort').value;
+    const near = g => !lv || (lv === 'up' ? g.op > g.my : (([a, b]) => g.op >= a && g.op <= b)(lv.split('-').map(Number)));
+    const L = this.index.games.filter(g => (!tc || g.tc === tc) && (!rs || (rs === '!!' ? g.br : rs === 'pz' ? GameCard.linked().has(g.id) : String(g.res) === rs)) && near(g) && (!q || (g.opp + ' ' + g.eco).toLowerCase().includes(q)));
+    const order = {best: (a, b) => b.acc - a.acc, worst: (a, b) => (a.acc || 999) - (b.acc || 999), strong: (a, b) => b.op - a.op, weak: (a, b) => a.op - b.op}[by]; if (order) L.sort(order);
     $('r-n').textContent = L.length.toLocaleString('en') + (L.length === 1 ? ' game' : ' games');
     const C = {0: ['−', '#c4453a'], 0.5: ['=', '#7d776f'], 1: ['+', '#6ba53a']};
     $('r-list').innerHTML = L.slice(0, this.shown).map(g => `<button type="button" data-g="${esc(g.id)}"><u class="sqr" style="background:${C[g.res][1]}" aria-label="${g.res === 1 ? 'won' : g.res ? 'draw' : 'lost'}">${C[g.res][0]}</u><b>${esc(g.opp)} (${esc(g.op)})</b><em>${g.acc ? g.acc + '%' : 'new'}</em><small>${g.color === 'w' ? 'White' : 'Black'} · ${esc(App.cap(g.tc))} · ${App.date(g.end)} · ${esc(g.eco)}</small>${g.br ? `<em class="hi">!!${g.br > 1 ? ' ' + g.br : ''}</em>` : ''}</button>`).join('') || '<p>No games match.</p>';
