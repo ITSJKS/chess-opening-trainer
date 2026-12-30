@@ -13,7 +13,13 @@ class Board {
   }
 
   /* opt: last [from,to], arrows [{from,to,c}], badge {sq,k}, hint sq, flash [sq,cls], marks [sq], can 'w' | 'b' | 'both' | null */
-  show(game, flip, opt = {}) { this.game = game; this.flip = flip; this.opt = opt; this.sel = null; this.draw(); }
+  show(game, flip, opt = {}) {
+    const fen = game.fen(), same = fen === this.fen && flip === this.flip;
+    this.game = game; this.fen = fen; this.flip = flip; this.opt = opt;
+    /* a repaint of the same position (new engine lines, a hint) must not drop the piece the player picked */
+    if (!same || !this.sel || !this.mine(this.sel)) { this.sel = null; this.drag = null; }
+    if (this.drag) this.late = true; else this.draw();
+  }
 
   mine(sq) {
     const p = this.game.get(sq), c = this.opt.can;
@@ -21,6 +27,7 @@ class Board {
   }
 
   draw() {
+    this.late = false;
     const B = this.game.board(), idx = [0, 1, 2, 3, 4, 5, 6, 7], o = this.opt;
     const rows = this.flip ? [...idx].reverse() : idx, cols = rows;
     const targets = this.sel ? this.game.moves({square: this.sel, verbose: true}).map(m => m.to) : [];
@@ -105,7 +112,8 @@ class Board {
 
   up(e) {
     const d = this.drag; this.drag = null;
-    if (!d || !d.moved) return;
+    if (!d) return;
+    if (!d.moved) { if (this.late) this.draw(); return; }
     const t = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-sq]');
     if (t && this.el.contains(t) && t.dataset.sq !== d.sq) { this.dropped = t.dataset.sq; if (this.try(d.sq, t.dataset.sq)) return; this.dropped = null; }
     this.draw();

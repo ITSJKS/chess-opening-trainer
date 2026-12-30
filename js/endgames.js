@@ -1,6 +1,6 @@
 /* Endgames view: theory lessons you play through, and endgames you threw away, against Stockfish. */
 const Endgames = {
-  data: null, cur: null, mode: 'guide', g: new Chess(), step: 0, busy: false, done: false, miss: 0, helped: false, low: 0, moves: 0, queened: false, filter: 'all', token: 0,
+  data: null, cur: null, mode: 'guide', g: new Chess(), step: 0, busy: false, done: false, miss: 0, helped: false, low: 0, moves: 0, queened: false, token: 0,
 
   KINDS: {
     pawn: ['Pawn endings', 'Get your king in front of your pawns and count the tempo moves. One king step usually decides it.', 'opp'],
@@ -18,32 +18,34 @@ const Endgames = {
     const on = (id, f) => { $(id).onclick = f; };
     on('e-next', () => this.next()); on('e-hint', () => this.hintMove()); on('e-show', () => this.mode === 'play' ? this.takeBack() : this.reveal());
     on('e-again', () => this.cur && this.open(this.cur, this.mode));
-    GameCard.bind('e-game'); Sift.mount('e-sift', 'mine', () => { this.renderMine(); this.open(this.pool()[0]); });
     $('e-modes').onclick = e => { const b = e.target.closest('[data-m]'); if (b) this.open(this.cur, b.dataset.m); };
     $('e-promo').onclick = e => { const b = e.target.closest('[data-p]'); if (b && this.pending) { const m = this.pending; this.pending = null; $('e-promo').hidden = true; this.apply({...m, promotion: b.dataset.p}); } };
-    const list = (id, rows) => { $(id).onclick = e => { const b = e.target.closest('[data-id]'); if (b) { this.open(this.data[rows].find(l => l.id === b.dataset.id)); App.toBoard('e-board'); } }; };
-    list('e-list', 'lessons'); list('e-mine', 'mine');
-    $('e-kinds').onclick = e => { const b = e.target.closest('[data-kind]'); if (b) { this.filter = b.dataset.kind; this.renderMine(); this.open(this.pool()[0]); } };
-    $('e-learn').onclick = () => { App.tab('endgames', 'lessons'); this.open(this.data.lessons.find(l => l.id === this.KINDS[this.cur?.kind || 'mixed'][2])); };
-    document.querySelector('[data-view=endgames] .tabs').addEventListener('click', e => {
-      const t = e.target.closest('[data-tab]')?.dataset.tab; if (!t || (t === 'mine') === !!this.cur?.gid) return;
-      this.open(t === 'mine' ? this.pool()[0] : this.data.lessons.find(l => !this.known(l)) || this.data.lessons[0]);
+    $('e-learn').onclick = () => App.go('lesson/' + this.KINDS[this.cur?.kind || 'mixed'][2]);
+  },
+
+  /* the page with every lesson and every endgame of yours */
+  gallery() {
+    const D = this.data, kinds = Object.fromEntries(Object.entries(this.KINDS).filter(([k]) => D.mine.some(l => l.kind === k)).map(([k, v]) => [k, v[0]]));
+    const lesson = l => `<a class="pos" href="#lesson/${l.id}">${Draw.mini(l.fen, l.fen.split(' ')[1] === 'b')}${this.known(l) ? '<u class="done" title="Learned">✓</u>' : ''}<b>${esc(l.name)}</b><small>${l.goal === 'win' ? 'Win it' : 'Hold the draw'}</small></a>`;
+    return new Gallery('endgames', 'Endgames', {
+      lessons: {name: 'Lessons', items: D.lessons, key: this.key, href: l => '#lesson/' + l.id, next: () => D.lessons.find(l => !this.known(l)) || D.lessons[0], go: 'Next lesson',
+        plain: () => [...new Set(D.lessons.map(l => l.group))].map(g => `<h2>${esc(g)}</h2><div class="grid">${D.lessons.filter(l => l.group === g).map(lesson).join('')}</div>`).join('')},
+      mine: {name: 'Your endgames', items: D.mine, key: this.key, href: l => '#endgame/' + l.id, note: a => `${a.filter(l => this.known(l)).length} saved`, card: l => [l.goal === 'win' ? 'Win this one' : 'Hold this one'], group: {name: 'Type', of: l => l.kind, values: () => kinds}}
     });
-    this.renderList(); this.renderMine();
   },
 
   key: l => 'e-' + l.id,
   known(l) { return Store.peek('t', this.key(l)).box > 0; },
-  sifted() { return Sift.apply('mine', this.data.mine, this.key); },
-  pool() { return this.sifted().filter(l => this.filter === 'all' || l.kind === this.filter); },
   say(t, cls) { $('e-msg').textContent = t; $('e-msg').className = cls || ''; },
   icon(k) { const u = $('e-ico'); u.textContent = k ? GRADES[k].s : ''; u.style.background = k ? GRADES[k].c : ''; },
-  next() { if (this.cur?.gid || !this.cur) return this.open(Sift.next(this.pool(), this.cur, this.key)); const a = this.data.lessons; this.open(a[(a.indexOf(this.cur) + 1) % a.length]); },
+  next() {
+    if (this.cur?.gid) { const l = Sift.next(App.endgames.list('mine'), this.cur, this.key); return App.go(l ? 'endgame/' + l.id : 'endgames/mine'); }
+    const a = this.data.lessons; App.go('lesson/' + a[(a.indexOf(this.cur) + 1) % a.length].id);
+  },
   num(l) { return this.data.lessons.indexOf(l) + 1; },
 
   open(l, mode) {
     this.token++; GameCard.show('e-game', l);
-    if (!l) { this.cur = null; this.done = true; this.icon(null); $('e-name').textContent = 'Nothing matches'; this.say('Change or clear your filters.'); return; }
     const mine = !!l.gid;
     this.mode = mine ? 'play' : mode || 'guide'; const play = this.mode === 'play';
     this.start = play && l.play || l.fen; this.me = this.start.split(' ')[1];
@@ -51,10 +53,11 @@ const Endgames = {
     $('e-promo').hidden = true; $('e-next').classList.remove('go'); $('e-show').textContent = play ? 'Take back' : 'Show move';
     $('e-top').innerHTML = mine ? `<b>${esc(l.opp)}</b><span>(${esc(l.op)})</span>` : `<b>${play ? 'Stockfish' : 'Opponent'}</b>`;
     $('e-bot').innerHTML = `<b>${esc(Review.index.user)}</b><span>${this.me === 'w' ? 'White' : 'Black'}, ${l.goal === 'win' ? 'playing to win' : 'holding the draw'}</span>`;
-    $('e-name').textContent = mine ? (l.goal === 'win' ? 'Win this one' : 'Hold this one') : l.name; this.icon(null);
+    $('e-name').textContent = l.goal === 'win' ? 'Play for the win' : 'Hold the draw'; $('e-modes').hidden = $('e-theory').hidden = mine; $('e-own').hidden = !mine;
+    $('e-back').href = mine ? '#endgames/mine' : '#endgames/lessons'; this.icon(null);
     this.say(play ? this.task() : l.goal === 'win' ? 'Find the first winning move.' : 'Find the move that holds the draw.');
     if (mine) this.theoryMine(l); else this.theory(l);
-    document.querySelectorAll('#e-list button,#e-mine button').forEach(b => b.classList.toggle('cur', b.dataset.id === l.id)); this.draw();
+    this.draw();
     if (l.before) { this.busy = true; const tok = this.token; setTimeout(() => { if (tok !== this.token) return; this.push(l.last); this.busy = false; this.draw(); }, 450); }
   },
 
@@ -65,13 +68,13 @@ const Endgames = {
   need() { return this.cur.gid ? 20 : 15; },
 
   theory(l) {
-    $('e-title').textContent = l.name; $('e-idea').innerHTML = l.idea.map(p => `<p>${esc(p)}</p>`).join('');
+    $('e-title').textContent = l.name; $('e-pos').textContent = `Lesson ${this.num(l)} of ${this.data.lessons.length}: ${l.group.toLowerCase()}`; $('e-idea').innerHTML = l.idea.map(p => `<p>${esc(p)}</p>`).join('');
     $('e-rules').innerHTML = l.rules.map(r => `<li>${esc(r)}</li>`).join(''); $('e-rules').hidden = false;
     document.querySelectorAll('#e-modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === this.mode));
   },
   theoryMine(l) {
     const [name, tip] = this.KINDS[l.kind], san = new Chess(l.fen).move(uciMove(l.played))?.san;
-    $('e-mtitle').textContent = name;
+    const L = App.endgames.list('mine'), at = L.indexOf(l); $('e-title').textContent = name; $('e-pos').innerHTML = `${at < 0 ? 'Outside your current filters' : `${at + 1} of ${L.length} in your list`} ${Draw.stars(l.stars)}`;
     $('e-mtext').textContent = `${l.goal === 'win' ? 'You were winning here' : 'This was level'} with ${App.clock(l.clk)} left. You played ${san}, and it became ${l.after <= -350 ? 'lost' : 'a draw'}.`;
     $('e-mtip').textContent = tip; $('e-mline').hidden = true;
   },
@@ -165,27 +168,12 @@ const Endgames = {
     this.icon(ok ? 'best' : 'miss'); if (this.mode === 'guide') this.say(`${note} ${perfect ? `Lesson learned. It comes back ${when}.` : 'Now try it without help.'}`, 'ok');
     else this.say(`${text} ${ok ? '' : 'Take back or restart.'}`.trim(), ok ? 'ok' : 'bad');
     if (l.gid) { $('e-mline').hidden = false; $('e-mline').textContent = 'Stockfish\'s line: ' + sanLine(l.fen, l.line, 9); }
-    $('e-next').classList.toggle('go', ok); this.draw(); App.stats(); this.renderList(); this.renderMine();
+    $('e-next').classList.toggle('go', ok); this.draw();
   },
 
   draw() {
     const l = this.cur, fresh = this.mode === 'guide' && !this.step;
     this.board.show(this.g, this.me === 'b', {last: this.last, badge: this.badge, arrows: this.arrow ? [this.arrow] : [], hint: this.hint, flash: this.flash, marks: fresh ? l.marks : null, can: this.busy || this.done || this.pending ? null : this.me});
     this.flash = null;
-  },
-
-  row(l, title, small) {
-    const r = Store.peek('t', this.key(l)), ok = r.box > 0;
-    return `<button type="button" data-id="${l.id}" class="${l === this.cur ? 'cur' : ''}"><u style="background:${ok ? GRADES.best.c : r.seen ? GRADES.mistake.c : '#5a554e'}">${ok ? '✓' : r.seen ? '↻' : l.gid ? '?' : this.num(l)}</u><b>${esc(title)}</b><em class="st"${l.stars ? ` aria-label="difficulty ${l.stars} of 5"` : ''}>${'★'.repeat(l.stars || 0)}</em><small>${esc(small)}</small></button>`;
-  },
-  renderList() {
-    let group = '', h = '';
-    for (const l of this.data.lessons) { if (l.group !== group) h += `<h3>${esc(group = l.group)}</h3>`; h += this.row(l, l.name, l.goal === 'win' ? 'Win' : 'Hold the draw'); }
-    $('e-list').innerHTML = h;
-  },
-  renderMine() {
-    const all = this.sifted(), n = {}; for (const l of this.data.mine) n[l.kind] = 0; for (const l of all) n[l.kind]++;
-    $('e-kinds').innerHTML = [['all', all.length], ...Object.entries(n).sort((a, b) => b[1] - a[1])].map(([k, c]) => `<button type="button" data-kind="${k}" aria-pressed="${this.filter === k}">${k === 'all' ? 'All' : esc(this.KINDS[k][0])}<span>${c}</span></button>`).join('');
-    $('e-mine').innerHTML = all.filter(l => this.filter === 'all' || l.kind === this.filter).map(l => this.row(l, `vs ${l.opp} (${l.op})`, `${l.goal === 'win' ? 'Was winning' : 'Was level'} · ${Sift.result(l.res)} · ${App.cap(l.tc)} · ${App.date(l.end)}`)).join('') || '<p class="help">Nothing matches.</p>';
   }
 };

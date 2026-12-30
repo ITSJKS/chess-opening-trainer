@@ -13,7 +13,6 @@ const Openings = {
     this.convertOld();
     this.board = new Board($('o-board'), m => this.played(m));
     this.op = this.data.openings.find(o => o.id === Store.s.op) || this.data.openings[0];
-    $('o-go').onclick = () => { if (this.mode === 'browse') this.setMode('drill'); App.tab('openings', 'train'); App.toBoard('o-board'); };
     $('o-hint').onclick = () => this.giveHint();
     $('o-show').onclick = () => this.reveal();
     $('o-again').onclick = () => this.mode === 'browse' ? this.browseBack() : this.L && this.start(this.L);
@@ -22,7 +21,6 @@ const Openings = {
     document.querySelectorAll('#o-modes button').forEach(b => b.onclick = () => this.setMode(b.dataset.m));
     $('o-skip').checked = Store.s.skip !== false;
     $('o-skip').onchange = e => { Store.s.skip = e.target.checked; Store.save(); };
-    $('o-picker').onclick = e => { const b = e.target.closest('[data-op]'); if (b) this.choose(b.dataset.op); };
     $('o-chapters').onclick = e => this.listClick(e);
     $('o-tree').onclick = e => { const b = e.target.closest('[data-san]'); if (b) this.browsePlay(b.dataset.san); };
     $('o-find').oninput = () => this.renderChapters();
@@ -43,10 +41,13 @@ const Openings = {
     s.v = 2; Store.save();
   },
 
-  choose(id, keep) {
-    this.op = this.data.openings.find(o => o.id === id) || this.op; this.scope = null;
-    Store.s.op = this.op.id; Store.save();
-    this.render(); if (!keep) this.setMode(this.mode);
+  choose(id) {
+    const o = this.data.openings.find(o => o.id === id), same = o === this.op && this.L; this.op = o; Store.s.op = o.id; Store.save(); if (!same) this.scope = null;
+    this.render(); if (this.keep) this.keep = false; else this.setMode(this.mode);
+  },
+  /* a picture for the card: your setup after the first prepared moves */
+  face(o) {
+    const l = o.chapters[0].lines[0].mv, g = new Chess(); for (const s of l.slice(0, 9)) g.move(s); return g.fen();
   },
 
   setMode(m) {
@@ -101,7 +102,7 @@ const Openings = {
   say(t, cls) { $('o-msg').textContent = t; $('o-msg').className = 'msg ' + (cls || ''); },
   head() {
     const open = this.done || this.mode === 'learn', side = this.me === 'w' ? 'White' : 'Black';
-    $('o-chap').textContent = this.op.name + ' · you play ' + side;
+    $('o-chap').textContent = 'You play ' + side;
     $('o-name').textContent = open ? this.L.name : this.L.ch.name;
     if (this.mode === 'learn') this.note();
   },
@@ -173,7 +174,7 @@ const Openings = {
       const w = Store.when(Store.grade('p', this.L.id, perfect));
       this.say(perfect ? `Perfect. This line comes back ${w}.` : `${this.miss ? this.miss + (this.miss > 1 ? ' mistakes' : ' mistake') : 'You used a hint'}. This line comes back soon.`, perfect ? 'ok' : '');
     }
-    this.head(); this.note(); $('o-next').classList.add('go'); this.draw(); this.render(); App.stats();
+    this.head(); this.note(); $('o-next').classList.add('go'); this.draw(); this.render();
   },
 
   giveHint() {
@@ -200,7 +201,7 @@ const Openings = {
   /* ---- browse ---- */
   browseStart() {
     this.reset(); this.L = null; this.markCurrent();
-    $('o-chap').textContent = this.op.name + ' · full tree'; $('o-name').textContent = 'Browse your preparation';
+    $('o-chap').textContent = 'The full tree'; $('o-name').textContent = 'Browse your preparation';
     this.browseDraw();
   },
   browseBack() { this.g.undo(); const h = this.g.history({verbose: true}).pop(); this.last = h ? [h.from, h.to] : null; this.browseDraw(); },
@@ -222,10 +223,10 @@ const Openings = {
   /* ---- lists ---- */
   render() {
     const now = Date.now();
-    $('o-picker').innerHTML = ['w', 'b'].map(c => `<h3>With ${c === 'w' ? 'White' : 'Black'}</h3>` + this.data.openings.filter(o => o.color === c).map(o => {
+    $('o-picker').innerHTML = ['w', 'b'].map(c => `<h2>With ${c === 'w' ? 'White' : 'Black'}</h2><div>` + this.data.openings.filter(o => o.color === c).map(o => {
       const ls = o.chapters.flatMap(x => x.lines), known = ls.filter(l => Store.peek('p', l.id).box >= 3).length;
-      return `<button type="button" data-op="${o.id}" aria-pressed="${o === this.op}"><b>${esc(o.name)}</b><small>${o.stat.n > 20 ? o.stat.score + '% in ' + o.stat.n.toLocaleString('en') : 'New for you'}</small><small>${esc(o.tag)}</small><small>${known}/${ls.length} lines</small><em><i style="width:${pct(known, ls.length)}%"></i></em></button>`;
-    }).join('')).join('');
+      return `<a href="#opening/${o.id}">${Draw.mini(this.face(o), c === 'b')}<span><b>${esc(o.name)}</b><small>${esc(o.tag)}</small><small>${o.stat.n > 20 ? `You score <b>${o.stat.score}%</b> in ${o.stat.n.toLocaleString('en')} games` : 'New for you'}</small><i><s style="width:${pct(known, ls.length)}%"></s></i><small>${known} of ${ls.length} lines known</small></span></a>`;
+    }).join('') + '</div>').join('');
     const o = this.op, ls = o.chapters.flatMap(c => c.lines);
     $('o-title').textContent = o.name; $('o-why').textContent = o.why;
     $('o-plan').innerHTML = o.plan.map(p => `<li>${esc(p)}</li>`).join('');
@@ -251,7 +252,7 @@ const Openings = {
 
   listClick(e) {
     const s = e.target.closest('[data-scope]'), l = e.target.closest('.ln');
-    if (s) { this.scope = this.scope === s.dataset.scope ? null : s.dataset.scope; this.renderChapters(); App.tab('openings', 'train'); if (this.mode === 'browse') this.setMode('drill'); else this.start(this.pick()); App.toBoard('o-board'); }
-    else if (l) { App.tab('openings', 'train'); if (this.mode === 'browse') { Store.s.mode = 'learn'; this.L = this.byId[l.dataset.id]; this.done = false; this.setMode('learn'); } else this.start(this.byId[l.dataset.id]); App.toBoard('o-board'); }
+    if (s) { this.scope = this.scope === s.dataset.scope ? null : s.dataset.scope; this.renderChapters(); App.tab('opening', 'train'); if (this.mode === 'browse') this.setMode('drill'); else this.start(this.pick()); }
+    else if (l) { App.tab('opening', 'train'); if (this.mode === 'browse') { Store.s.mode = 'learn'; this.L = this.byId[l.dataset.id]; this.done = false; this.setMode('learn'); } else this.start(this.byId[l.dataset.id]); }
   }
 };

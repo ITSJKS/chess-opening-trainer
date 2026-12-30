@@ -1,30 +1,73 @@
-/* Stockfish 19 (lite, GPLv3) in a Web Worker, behind a small job queue.
+/* Stockfish 19 (GPLv3) in a Web Worker, behind a small job queue.
    A "live" job is replaced by the next one; other jobs run in order. */
 const Engine = {
-  worker: null, ready: null, failed: null, cur: null, queue: [],
+  worker: null, ready: null, cur: null, queue: [], tier: null, threads: 1, onLoad: null,
+
+  /* live: positions searched while you look at a move. review: positions per move when a whole game is graded. */
+  TIERS: {
+    standard: {name: 'Standard', note: 'One core and a small network. Works everywhere.', live: 2e6, review: 2e5},
+    strong: {name: 'Strong', note: 'The same network on all your processor cores, so it looks deeper in the same time.', live: 3e7, review: 1.2e6, cores: true},
+    max: {name: 'Maximum', note: 'The full network top engines use. A 94 MB download from unpkg.com, once per browser.', live: 2e7, review: 1.2e6, cores: true}
+  },
+  FULL: {url: 'https://unpkg.com/stockfish@19.0.1/bin/stockfish-19.wasm', size: 99076105, sha: 'a599d78d72e0722d8895be84aca8b492d12e8bba3cdfcbcbc4a64017888c6667'},
+
+  can(t) { return !this.TIERS[t].cores || !!self.crossOriginIsolated; },
+  wanted() { const t = Store.s.tier || 'strong'; return this.can(t) ? t : 'standard'; },
+  get spec() { return this.TIERS[this.tier || this.wanted()]; },
 
   start() {
-    return this.ready ??= this.load().catch(e => { this.failed = e; throw e; });
+    return this.ready ??= (async () => {
+      const t = this.wanted();
+      try { await this.load(t); }
+      catch (e) { if (t === 'standard') throw e; console.warn('Stockfish ' + t + ' did not start, using Standard', e); this.worker?.terminate(); await this.load('standard'); }
+      this.onLoad?.(null);
+    })();
   },
 
-  async load() {
-    const dir = new URL('engine/', document.baseURI).href, name = 'stockfish-19-lite-single';
-    const [js, wasm] = await Promise.all([name + '.js', name + '.wasm'].map(async f => {
-      const r = await fetch(dir + f);
-      if (!r.ok) throw new Error(f + ': ' + r.status);
-      return f.endsWith('.js') ? r.text() : r.arrayBuffer();
-    }));
-    const url = (d, type) => URL.createObjectURL(new Blob([d], {type}));
-    this.worker = new Worker(url(js, 'text/javascript') + '#' + encodeURIComponent(url(wasm, 'application/wasm')));
-    await new Promise((ok, no) => {
-      const t = setTimeout(() => no(new Error('engine did not start')), 30000);
-      this.worker.onerror = e => { clearTimeout(t); no(new Error(e.message || 'engine failed')); };
-      this.worker.onmessage = e => { if (String(e.data).startsWith('uciok')) { clearTimeout(t); ok(); } };
-      this.worker.postMessage('uci');
+  /* switch strength: drop everything that is running and start the other engine */
+  async use(t) {
+    Store.s.tier = t; Store.save();
+    this.worker?.terminate(); for (const j of [this.cur, ...this.queue]) j?.res(null);
+    Object.assign(this, {worker: null, ready: null, cur: null, queue: [], tier: null});
+    return this.start();
+  },
+
+  async load(t) {
+    const dir = new URL('engine/', document.baseURI).href, blob = (d, type) => URL.createObjectURL(new Blob([d], {type}));
+    if (t === 'strong') this.worker = new Worker(dir + 'stockfish-19-lite.js');
+    else if (t === 'max') this.worker = new Worker(dir + 'stockfish-19.js#' + encodeURIComponent(blob(await this.full(), 'application/wasm')));
+    else {
+      const [js, wasm] = await Promise.all(['js', 'wasm'].map(async x => {
+        const r = await fetch(`${dir}stockfish-19-lite-single.${x}`); if (!r.ok) throw new Error(x + ': ' + r.status);
+        return x === 'js' ? r.text() : r.arrayBuffer();
+      }));
+      this.worker = new Worker(blob(js, 'text/javascript') + '#' + encodeURIComponent(blob(wasm, 'application/wasm')));
+    }
+    const w = this.worker, until = (cmd, word) => new Promise((ok, no) => {
+      const timer = setTimeout(() => no(new Error('engine did not start')), 40000);
+      w.onerror = e => { clearTimeout(timer); no(new Error(e.message || 'engine failed')); };
+      w.onmessage = e => { if (String(e.data).startsWith(word)) { clearTimeout(timer); ok(); } };
+      w.postMessage(cmd);
     });
-    this.worker.onerror = null;
-    this.worker.onmessage = e => this.line(String(e.data));
-    this.worker.postMessage('setoption name Hash value 32');
+    await until('uci', 'uciok');
+    this.threads = this.TIERS[t].cores ? Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 2)) : 1;
+    if (this.threads > 1) w.postMessage('setoption name Threads value ' + this.threads);
+    w.postMessage('setoption name Hash value ' + (this.TIERS[t].cores ? 128 : 32));
+    await until('isready', 'readyok');
+    w.onerror = null; w.onmessage = e => this.line(String(e.data)); this.tier = t;
+  },
+
+  /* the full network: kept in this browser after the first download, and checked against its known fingerprint */
+  async full() {
+    const F = this.FULL, store = await caches.open('stockfish-19-full').catch(() => null), hit = await store?.match(F.url);
+    if (hit) return hit.arrayBuffer();
+    const r = await fetch(F.url); if (!r.ok) throw new Error('download: ' + r.status);
+    const buf = new Uint8Array(F.size), rd = r.body.getReader(); let n = 0;
+    for (;;) { const {done, value} = await rd.read(); if (done) break; if (n + value.length > F.size) throw new Error('download: wrong size'); buf.set(value, n); n += value.length; this.onLoad?.(n / F.size); }
+    const sum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join('');
+    if (n !== F.size || sum !== F.sha) throw new Error('download: the file is not the expected one');
+    await store?.put(F.url, new Response(buf, {headers: {'content-type': 'application/wasm'}})).catch(() => {});
+    return buf;
   },
 
   /* job: {fen, nodes | time, multipv, level, live, onInfo}. Resolves {lines:[{e, cp, depth, pv}], best} or null if replaced. */
@@ -52,7 +95,7 @@ const Engine = {
     w.postMessage('setoption name MultiPV value ' + (j.multipv || 1));
     w.postMessage('setoption name Skill Level value ' + (j.level ?? 20));
     w.postMessage('position fen ' + j.fen);
-    w.postMessage('go ' + (j.time ? 'movetime ' + j.time : 'nodes ' + (j.nodes || 100000)));
+    w.postMessage('go ' + (j.time ? 'movetime ' + j.time : 'nodes ' + (j.nodes || 100000) + (j.max ? ' movetime ' + j.max : '')));
   },
 
   line(t) {

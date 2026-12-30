@@ -46,7 +46,7 @@ const Score = {
   text(e) {
     if (e == null) return '…';
     if (typeof e === 'string') return (e.includes('-') ? '−' : '') + 'M' + Math.abs(+e.slice(1));
-    return (e > 0 ? '+' : e < 0 ? '−' : '') + (Math.abs(e) / 100).toFixed(Math.abs(e) >= 1000 ? 0 : 1);
+    return (e >= 5 ? '+' : e <= -5 ? '−' : '') + (Math.abs(e) / 100).toFixed(Math.abs(e) >= 1000 ? 0 : 1);
   },
   accuracy(loss) { return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669)); }
 };
