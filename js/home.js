@@ -4,7 +4,7 @@ const Home = {
   init() {
     const n = {}; for (const g of Review.index.games.slice(0, 100)) n[g.tc] = (n[g.tc] || 0) + 1;
     this.speed = Object.entries(n).sort((a, b) => b[1] - a[1])[0][0];
-    $('home').addEventListener('click', e => { const b = e.target.closest('[data-speed]'); if (b) { this.speed = b.dataset.speed; this.render(); } Brilliant.click(e, 'played', () => App.go('puzzles/played')); const f = e.target.closest('[data-thrown]'); if (f) { Sift.clear('games'); Sift.set('games', 'what', 'thrown'); $('g-q').value = ''; } });
+    $('home').addEventListener('click', e => { const b = e.target.closest('[data-speed]'); if (b) { this.speed = b.dataset.speed; this.render(); } Brilliant.click(e, 'played', () => App.go('puzzles/played')); const p = e.target.closest('[data-best]'); if (p) { Sift.clear('games'); Object.assign(Sift.state('games', 'end'), {tc: p.dataset.best, sort: 'pl', dir: -1}); Store.save(); $('g-q').value = ''; App.go('games'); } const f = e.target.closest('[data-thrown]'); if (f) { Sift.clear('games'); Sift.set('games', 'what', 'thrown'); $('g-q').value = ''; } });
   },
   avg: a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0,
 
@@ -29,6 +29,7 @@ const Home = {
       <div class="lead"><h1>${lost.length ? `You were winning ${up.length} of your last ${L.length} games, and lost ${lost.length} of them` : `You held every winning position in your last ${L.length} games`}</h1><p>${why}</p>
         <div class="slips">${lost.slice(0, 12).map(tile).join('')}</div>${lost.length > 12 ? '<a class="btn" href="#games" data-thrown>See every game you let slip</a>' : ''}</div>
       <aside class="jobs"><h2>Train now</h2>${jobs.join('')}</aside>
+      ${Perf.home()}
       <div class="box wide"><header><h2>Brilliant moves</h2></header>${Brilliant.tally('home')}</div>
       <div class="box"><header><h2>Rating</h2><div class="pills" role="group" aria-label="Speed">${speeds.map(t => `<button type="button" class="pill" data-speed="${t}" aria-pressed="${t === this.speed}">${App.cap(t)}</button>`).join('')}</div></header>
         <p><b class="num">${last.my}</b> now. The highest of these ${S.length} games was ${top}.</p>${Draw.lines([{cls: 'a', v: rating}], {labels: [day(S[0]), day(last)], pad: 20})}</div>

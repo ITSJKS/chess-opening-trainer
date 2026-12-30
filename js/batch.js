@@ -13,7 +13,7 @@ const Batch = {
       else if (e.key === this.KEY) { this.read(); if (this.s.paused) this.halt(); else this.start(); this.paint(); }
       else if (e.key?.startsWith('review-')) { const row = Review.row(e.key.slice(7)), d = row && Review.saved(row.id); if (d) { Review.credits(row, d); this.show(row); } }
     });
-    this.paint(); setTimeout(() => { const old = this.missing().filter(g => Review.stale.has(g.id)); if (old.length && !this.s.paused) this.add(old.map(g => g.id)); else this.start(); }, 1500); // let the page settle first
+    this.paint(); setTimeout(() => { const old = this.missing().filter(g => Review.stale.has(g.id)); if (old.length && !this.s.paused) this.add(old.map(g => g.id)); else this.start(); Perf.backfill(); }, 1500); // let the page settle first
   },
   read() { try { const s = JSON.parse(localStorage.getItem(this.KEY)); if (Array.isArray(s?.ids)) this.s = {ids: s.ids, total: +s.total || s.ids.length, paused: !!s.paused}; } catch (e) { /* storage blocked */ }
     const old = this.s.ids.filter(id => { const g = Review.row(id); return g && !g.raw; }); // they came with the site meanwhile, already reviewed
@@ -72,7 +72,7 @@ const Batch = {
       const deep = quick && await Review.search(eng, fens, this.nodes, (k, p) => { if (k0 != null) this.speed = [...this.speed.slice(-40), Date.now()]; k0 = k; at.k = (n - k) / (n + 1); this.save(id, {v: Review.V, quick, deep: p, nodes: this.nodes}); this.tick(row); }, old?.deep);
       if (!deep) return this.broke(id);
       const g = {...facts(deep), clocks: row.raw.clocks}; g.x = await Brilliant.find(eng, row, g); if (!g.x) return this.broke(id);
-      const q = facts(quick), f = gameFacts(q.evals, q.grades, row.color, row.res);
+      const q = facts(quick), f = gameFacts(q.evals, q.grades, row.color, row.res); Object.assign(g, Perf.stats(q, row));
       if (!Review.keep(row, g, [f.acc, f.oa, f.p])) this.note = 'This browser has no room left, so new reviews are gone when you close the page.';
       this.drop(id); this.show(row); this.paint();
     } catch (e) {

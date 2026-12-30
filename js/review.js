@@ -3,7 +3,7 @@ const Review = {
   index: null, months: {}, done: {}, G: null, opening: null, i: 0, side: [], flip: false, live: null, retry: null, vs: null, token: 0,
 
   async init() {
-    this.index = await (await fetch('data/games.json')).json(); this.rows = new Map(this.index.games.map(g => [g.id, g]));
+    [this.index, Perf.M] = await Promise.all(['games', 'levels'].map(async f => (await fetch(`data/${f}.json`)).json())); this.rows = new Map(this.index.games.map(g => [g.id, g]));
     this.loadAdded();
     try { for (const k of Object.keys(localStorage)) if (k.startsWith('review-')) { const id = k.slice(7), row = this.rows.get(id), d = this.saved(id); if (!d) { this.stale.add(id); localStorage.removeItem(k); } else if (row) this.credits(row, d); } } catch (e) { /* storage blocked */ }
     this.board = new Board($('r-board'), m => this.played(m));
@@ -31,7 +31,7 @@ const Review = {
     const want = this.opening = id;
     if (this.G?.row?.id === id) { this.go(ply ?? this.i); return; }
     if (row.raw) {
-      const d = this.saved(id), g = {...row.raw, moves: [...row.raw.moves], ...(d ? {evals: d.e, best: d.b, depth: d.d} : {}), ...(row.x ? {bril: this.shine(row)} : {})};
+      const d = this.saved(id), g = {...row.raw, moves: [...row.raw.moves], ...(d ? {evals: d.e, best: d.b, depth: d.d} : {}), ...(row.x ? {bril: this.shine(row)} : {}), lv: row.lv};
       this.setUp(g, ply ?? (d ? this.firstKey(g, row) : 0), row); return;
     }
     let m;
@@ -39,7 +39,7 @@ const Review = {
     catch (e) { this.opening = null; $('r-msg').textContent = 'This game did not load. Choose it again to retry.'; return; }
     if (this.opening !== want) return; // another game was chosen meanwhile
     const d = m.find(g => g.id === id), moves = d.m.split(' '), best = d.b.split(' ').map((b, i) => b === '.' ? moves[i] : b);
-    const g = {moves, best, evals: [...d.e], clocks: d.c, bril: new Set(d.x || []), depth: row.dp || 0}, own = this.saved(id);
+    const g = {moves, best, evals: [...d.e], clocks: d.c, bril: new Set(d.x || []), depth: row.dp || 0, lv: d.r}, own = this.saved(id);
     if (own && own.e.length === g.evals.length) Object.assign(g, {evals: own.e, best: own.b, depth: own.d});
     this.setUp(g, ply ?? this.firstKey(g, row), row);
   },
@@ -88,8 +88,9 @@ const Review = {
     if (!moves.length) return null;
     const me = this.index.user.toLowerCase(), w = tag('White'), bl = tag('Black');
     const color = w.toLowerCase() === me ? 'w' : bl.toLowerCase() === me ? 'b' : null;
+    const [base, inc] = tag('TimeControl').split('+').map(Number), len = base + 40 * (inc || 0), tc = len ? len < 180 ? 'bullet' : len < 600 ? 'blitz' : 'rapid' : undefined;
     const r = tag('Result'), res = r === '1/2-1/2' ? .5 : r === (color === 'b' ? '0-1' : '1-0') ? 1 : 0;
-    return {raw: {start, moves, evals: [], best: [], clocks}, color, opp: color === 'w' ? bl : w, my: +tag(color === 'w' ? 'WhiteElo' : 'BlackElo') || '', op: +tag(color === 'w' ? 'BlackElo' : 'WhiteElo') || '', res};
+    return {raw: {start, moves, evals: [], best: [], clocks}, tc, color, opp: color === 'w' ? bl : w, my: +tag(color === 'w' ? 'WhiteElo' : 'BlackElo') || '', op: +tag(color === 'w' ? 'BlackElo' : 'WhiteElo') || '', res};
   },
 
   /* ---- games you add here: kept in this browser ---- */
@@ -240,10 +241,15 @@ const Review = {
     const g = this.G, tok = ++this.token, n = g.moves.length, bar = $('r-prog'); if (!n) return;
     Engine.cancelLive(); $('r-full').disabled = true; bar.hidden = false; bar.value = 0;
     try {
-      const a = await this.search({ask: async j => { const r = await Engine.ask(j); return tok === this.token ? r : null; }}, g.fens, Engine.spec.review, k => { $('r-fulltext').textContent = `Reviewing move ${Math.ceil(k / 2)} of ${Math.ceil(n / 2)}…`; bar.value = (n - k + 1) / (n + 1); });
+      const eng = {ask: async j => { const r = await Engine.ask(j); return tok === this.token ? r : null; }};
+      if (!g.lv && !g.start && n >= 2 * Perf.SHORT) { // the two ratings need the quick check that every game gets
+        const k = await this.search(eng, g.fens, Batch.QUICK, k => { $('r-fulltext').textContent = `Quick check: move ${Math.ceil(k / 2)} of ${Math.ceil(n / 2)}…`; }); if (!k) return;
+        Object.assign(g, {...Perf.stats({...g, grades: null, ...k, best: g.moves.map((m, i) => k.best[i] || m)}, g.row || {})});
+      }
+      const a = await this.search(eng, g.fens, Engine.spec.review, k => { $('r-fulltext').textContent = `Reviewing move ${Math.ceil(k / 2)} of ${Math.ceil(n / 2)}…`; bar.value = (n - k + 1) / (n + 1); });
       if (!a) return;
       Object.assign(g, a, {best: g.moves.map((m, i) => a.best[i] || m)});
-      if (g.row?.raw && n === g.row.n) { $('r-fulltext').textContent = 'Looking for brilliant moves…'; const x = await Brilliant.find({ask: async j => { const r = await Engine.ask(j); return tok === this.token ? r : null; }}, g.row, g); if (!x) return; g.x = x; g.bril = this.shine(g); }
+      if (g.row?.raw && n === g.row.n) { $('r-fulltext').textContent = 'Looking for brilliant moves…'; const x = await Brilliant.find(eng, g.row, g); if (!x) return; g.x = x; g.bril = this.shine(g); }
       this.grade(); if (g.row?.id && n === g.row.n) this.keep(g.row, g); this.renderGame(); this.refresh(); App.tab('review', 'report');
     } catch (e) { $('r-fulltext').textContent = 'Stockfish did not start in this browser. Reload the page to try again.'; }
     finally { $('r-full').disabled = false; bar.hidden = true; if (tok !== this.token) this.credit(); }
@@ -251,7 +257,7 @@ const Review = {
   /* store a finished review; false if this browser has no room for it */
   keep(row, g, q) {
     const f = gameFacts(g.evals, g.grades, row.color, row.res), side = row.color === 'w' ? 0 : 1, x = row.raw && (g.x || row.x), br = x ? x.filter(p => p.san).length : row.br || 0;
-    const d = {v: this.V, e: g.evals, b: g.best, d: g.depth, acc: f.acc, oa: f.oa, n: f.b, f: {p: f.p, s: f.s, up: f.up, slip: f.slip, br, ...(x ? {x} : {}), q: q || row.q || (row.acc ? [row.acc, row.oa, row.p] : undefined)}};
+    const d = {v: this.V, e: g.evals, b: g.best, d: g.depth, acc: f.acc, oa: f.oa, n: f.b, f: {p: f.p, s: f.s, up: f.up, slip: f.slip, br, ...(x ? {x} : {}), ...(row.raw && g.lv ? {gr: g.gr, pl: g.pl, lv: g.lv} : row.raw && row.lv ? {gr: row.gr, pl: row.pl, lv: row.lv} : {}), q: q || row.q || (row.acc ? [row.acc, row.oa, row.p] : undefined)}};
     this.done[row.id] = d; this.credits(row, d); try { localStorage.setItem('review-' + row.id, JSON.stringify(d)); return true; } catch (e) { return false; }
   },
   credits(row, d) { Object.assign(row, {acc: d.acc, oa: d.oa, b: d.n}, d.f); },
@@ -261,7 +267,7 @@ const Review = {
   /* the background review finished the game that is open: show its grades, unless you are trying something out */
   arrived(row) {
     const g = this.G, d = g?.row === row && this.saved(row.id); if (!d || App.view !== 'review' || this.side.length || this.retry || this.vs || g.moves.length !== row.n) return;
-    Object.assign(g, {evals: d.e, best: d.b, depth: d.d, ...(row.x ? {bril: this.shine(row)} : {})}); this.grade(); this.renderGame(); this.draw(); this.text(); this.paintEval();
+    Object.assign(g, {evals: d.e, best: d.b, depth: d.d, lv: row.lv, ...(row.x ? {bril: this.shine(row)} : {})}); this.grade(); this.renderGame(); this.draw(); this.text(); this.paintEval();
   },
   credit() {
     const g = this.G, has = g.evals.length > 1; $('r-full').textContent = has ? 'Review again, deeper' : 'Review this game'; $('r-full').disabled = !g.moves.length;
@@ -334,9 +340,9 @@ const Review = {
     const cnt = (k, s) => g.grades.filter((x, j) => x && j % 2 === s && x.k === k).length, acc = (s, a = 0, b = 999) => { const v = gameAccuracy(g.grades.map((x, j) => j >= a && j < b ? x : null), s); return v == null ? null : Math.round(v); };
     const me = r ? (r.color === 'w' ? 0 : 1) : 0, names = r ? ['You', r.opp] : ['White', 'Black'], two = [me, 1 - me], cell = v => `<td>${v == null ? '–' : v}</td>`;
     const phases = [['Moves 1–12', 0, 24], ['Moves 13–30', 24, 60], ['Move 31 on', 60, 999]].map(([t, a, b]) => [t, ...two.map(s => acc(s, a, b))]).filter(p => p[1] != null || p[2] != null);
-    $('r-sum').innerHTML = `<div class="duel">${two.map((s, i) => `<div><b>${acc(s) ?? '–'}%</b><span>${esc(names[i])}</span></div>`).join('')}</div><table><thead><tr><th scope="col">Accuracy</th><th scope="col">${esc(names[0])}</th><th scope="col">${esc(names[1])}</th></tr></thead><tbody>`
+    $('r-sum').innerHTML = `<div class="duel">${two.map((s, i) => `<div><b>${acc(s) ?? '–'}%</b><span>${esc(names[i])}</span></div>`).join('')}</div>${Perf.table(g, names)}<table><thead><tr><th scope="col">Accuracy</th><th scope="col">${esc(names[0])}</th><th scope="col">${esc(names[1])}</th></tr></thead><tbody>`
       + phases.map(([t, a, b]) => `<tr><th scope="row">${t}</th>${cell(a == null ? a : a + '%')}${cell(b == null ? b : b + '%')}</tr>`).join('') + '</tbody><tbody>'
-      + Object.entries(GRADES).filter(([k]) => two.some(s => cnt(k, s))).map(([k, x]) => `<tr><th scope="row"><u style="background:${x.c}">${x.s}</u>${x.t}</th>${two.map(s => cell(cnt(k, s))).join('')}</tr>`).join('') + '</tbody></table>';
+      + Object.entries(GRADES).filter(([k]) => two.some(s => cnt(k, s))).map(([k, x]) => `<tr><th scope="row"><u style="background:${x.c}">${x.s}</u>${x.t}</th>${two.map(s => cell(cnt(k, s))).join('')}</tr>`).join('') + '</tbody></table>' + Perf.others(g, names, acc(me), r?.q?.[0]);
     const E = g.evals.filter(e => e != null), n = Math.max(1, E.length - 1), y = e => 100 - Score.win(Score.cp(e));
     $('r-graph').innerHTML = `<svg viewBox="0 0 ${n} 100" preserveAspectRatio="none"><path d="M0,100L${E.map((e, j) => j + ',' + y(e).toFixed(1)).join('L')}L${n},100z"/><line x1="0" x2="${n}" y1="50" y2="50"/></svg>`
       + g.grades.map((x, j) => x && (BAD.has(x.k) || x.k === 'brilliant' || x.k === 'great') ? `<i style="left:${100 * (j + 1) / n}%;top:${y(g.evals[j + 1])}%;background:${GRADES[x.k].c}"></i>` : '').join('') + '<b id="r-cur"></b>';
