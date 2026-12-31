@@ -1,7 +1,8 @@
-/* Two ratings for one game.
+/* How strong you played.
+   Performance: one game as a rating. It starts from your opponent's rating and moves with the result, your accuracy beside theirs and your clock beside theirs.
+   Current rating: those numbers averaged over your last three weeks, the newest games counting most. The weights were chosen on past bullet games, by how well they foretell the next one.
    Game rating: your moves beside what is expected at your own rating, as Chess.com describes its number (its formula is not public).
-   Played like: the level whose players typically reach your accuracy when they face the same positions. Your own rating plays no part.
-   The model (data/levels.json) was fitted by scripts/fit_levels.py to games of players from under 300 to over 2800, all given the same quick Stockfish check. */
+   What is expected comes from a model (data/levels.json), fitted by scripts/fit_levels.py to games of players from under 300 to over 2800, all given the same quick Stockfish check. */
 const Perf = {
   M: null, LEVELS: [400, 800, 1200, 1600, 2000, 2500], STEP: 50, LOW: 100, TOP: 3000, SHORT: 10,
 
@@ -47,38 +48,52 @@ const Perf = {
     const grades = g.grades || gradeGame(g), W = this.walk(g, grades), me = who.color === 'b' ? 1 : 0, [y, o] = [me, 1 - me].map((s, i) => this.rate(W[s], who.tc || 'blitz', acc ? acc[i] || null : gameAccuracy(grades, s), i ? who.op : who.my));
     return y ? {gr: y.game, pl: y.like, lv: [o?.game ?? 0, o?.like ?? 0, ...y.typ, ...y.share]} : {};
   },
-  /* rating as text: the scale has two ends */
-  text(v) { return !v ? '–' : v >= 2500 ? '2500+' : v < 400 ? 'Under 400' : String(v); },
+  /* rating as text */
   often(n) { return n >= 95 ? 'nearly every game' : n < 3 ? 'almost no games' : n < 15 ? `1 of ${Math.round(100 / n)} games` : `${Math.round(n / 10)} of 10 games`; },
 
-  /* the report, first part: both ratings for both players */
+  /* ---- performance and current rating ---- */
+  W: {res: 165, acc: 75, clk: 760, days: 21, half: 20, min: 30}, near: v => Math.round(v / 10) * 10,
+  /* g: {op, my, res, gr}; lv: what stats() says about the opponent; clocks: seconds left after every move */
+  perform(g, lv, clocks = []) {
+    if (!(g.op > 0) || g.res == null) return null;
+    const W = this.W, [m, o] = [0, 1].map(s => clocks.filter((c, i) => i % 2 === (g.color === 'b' ? 1 - s : s) && c != null)), k = Math.min(m.length, o.length, 25) - 1;
+    const acc = lv?.[0] && g.gr && g.my > 0 ? ((g.gr - g.my) - (lv[0] - g.op)) / 270 : 0, clk = k >= 9 ? (m[k] - o[k]) / Math.max(m[0], 1) : 0;
+    return Math.round(Math.max(100, +g.op + W.res * (2 * g.res - 1) + W.acc * acc + W.clk * clk));
+  },
+  mark(row) { if (row.raw) row.pf = this.perform(row, row.lv, row.raw.clocks) ?? undefined; },
+  /* games: newest first. The rating at which results as good as these are expected */
+  results(a) { const s = a.reduce((x, g) => x + g.res, 0); let lo = 0, hi = 4000; if (!s || s === a.length) return null; while (hi - lo > 1) { const r = (lo + hi) / 2; a.reduce((x, g) => x + 1 / (1 + 10 ** ((g.op - r) / 400)), 0) < s ? lo = r : hi = r; } return this.near(lo); },
+  current(tc, games = Review.index.games) {
+    const all = games.filter(g => g.tc === tc && g.pf), W = this.W; if (all.length < 20) return null;
+    const a = all.filter((g, i) => i < W.min || g.end > all[0].end - W.days * 86400), w = a.map((g, i) => .5 ** (i / W.half)), sum = w.reduce((x, y) => x + y), now = a.reduce((x, g, i) => x + w[i] * g.pf, 0) / sum;
+    const mean = a.reduce((x, g) => x + g.pf, 0) / a.length, sd = Math.sqrt(a.reduce((x, g) => x + (g.pf - mean) ** 2, 0) / a.length), wide = 1.28 * sd * Math.sqrt(w.reduce((x, y) => x + y * y, 0)) / sum, avg = f => a.reduce((x, g) => x + f(g), 0) / a.length;
+    return {now: this.near(now), lo: this.near(now - wide), hi: this.near(now + wide), n: a.length, score: Math.round(100 * avg(g => g.res)), op: this.near(avg(g => +g.op)), my: a[0].my};
+  },
+
+  /* the report, first part: the ratings of both players */
   table(g, names) {
-    const r = g.row; if (!g.lv) return g.moves.length < 2 * this.SHORT ? '<p class="help">This game is too short to say how strong it was.</p>' : '';
-    const [ogr, opl] = g.lv, gr = r?.gr ?? g.gr, pl = r?.pl ?? g.pl, line = (t, a, b) => `<tr><th scope="row">${t}</th><td>${a}</td><td>${b}</td></tr>`;
-    return `<table class="str"><thead><tr><th scope="col">Rating</th><th scope="col">${esc(names[0])}</th><th scope="col">${esc(names[1])}</th></tr></thead><tbody>${line('Played like', this.text(pl), this.text(opl))}${r?.my ? line('Game rating', gr || '–', ogr || '–') + line('Real rating', esc(r.my), esc(r.op || '–')) : ''}</tbody></table>`;
+    const r = g.row; if (!g.lv) return g.moves.length < 2 * this.SHORT ? '<p class="help">This game is too short to say how strong it was.</p>' : ''; if (!r?.my) return '';
+    const gr = r.gr ?? g.gr, pf = r.pf ?? this.perform({...r, gr}, g.lv, g.clocks), line = (t, a, b) => `<tr><th scope="row">${t}</th><td>${a || '–'}</td><td>${b || '–'}</td></tr>`;
+    return `<table class="str"><thead><tr><th scope="col">Rating</th><th scope="col">${esc(names[0])}</th><th scope="col">${esc(names[1])}</th></tr></thead><tbody>${line('Performance', pf && this.near(pf), pf && this.near(Math.max(100, +r.my - (pf - r.op))))}${line('Game rating', gr, g.lv[0])}${line('Real rating', esc(r.my), esc(r.op))}</tbody></table>`;
   },
   /* second part: other players in the same positions. acc: your accuracy as shown; quick: the one these numbers were made with */
   others(g, names, acc, quick) {
     if (!g.lv) return ''; const n = this.LEVELS.length, typ = g.lv.slice(2, 2 + n).map(t => Math.max(1, Math.min(99, Math.round(t + acc - (quick || acc))))), share = g.lv.slice(2 + n), x = v => Math.max(0, Math.min(100, (v - 50) * 2)), best = share.at(-1);
     return `<h3>Other players in the same positions</h3><p class="help">A 2500 typically scores ${typ.at(-1)}% here. ${names[0]} scored ${acc}%, and a 2500 does at least that well in ${this.often(best)}.</p>`
       + `<div class="phases same">${this.LEVELS.map((l, i) => `<div><span>${l} player</span><i><b style="width:${x(typ[i])}%"></b><s style="left:${x(acc)}%"></s></i><em>${typ[i]}%</em><small>${this.often(share[i])}</small></div>`).reverse().join('')}</div><p class="help">Bar: typical accuracy. Line: ${names[0] === 'You' ? 'yours' : esc(names[0])}. On the right: how often that player is at least this accurate.</p>`
-      + `<details class="help"><summary>How these are worked out</summary><p><b>Game rating</b> compares your moves with what is expected at your own rating, so over many games it averages out near your real one. That is how Chess.com describes its number. Its formula is secret, so the two will not match exactly.</p><p><b>Played like</b> ignores your rating. It is the level whose players typically reach your accuracy in positions as hard as these, learned from ${this.M.games.toLocaleString('en')} games by players from under 300 to over 2800.</p><p>One game is a small sample, so single results jump around a lot. Look at the middle of many games to see your level.</p></details>`;
-  },
-  /* the middle of many games: far steadier than any single one */
-  level(tc, n = 100) {
-    const a = Review.index.games.filter(g => g.tc === tc && g.pl).slice(0, n); if (a.length < 20) return null;
-    const v = a.map(g => g.pl).sort((x, y) => x - y), k = v.length >> 1; return {n: a.length, like: Math.round((v.length % 2 ? v[k] : (v[k - 1] + v[k]) / 2) / 10) * 10, my: a[0].my};
+      + `<details class="help"><summary>How these are worked out</summary><p><b>Game rating</b> compares your moves with what is expected at your own rating, so over many games it averages out near your real one. That is how Chess.com describes its number. Its formula is secret, so the two will not match exactly.</p><p><b>Performance</b> starts from your opponent’s rating. It goes up or down with the result, your accuracy against theirs, and your clock against theirs. Your current rating on Home is the average of these over your last three weeks, with the newest games counting most.</p><p>The bars come from ${this.M.games.toLocaleString('en')} games by players from under 300 to over 2800.</p></details>`;
   },
   home() {
-    const T = ['bullet', 'blitz', 'rapid'].map(t => [t, this.level(t)]).filter(([, l]) => l); if (!T.length) return '';
-    return `<div class="box wide"><header><h2>How strong you play</h2></header><p>The level whose players typically match your accuracy in the same positions. This is the middle of your last 100 games at each speed, because a single game jumps around too much.</p><div class="tally levels">${T.map(([t, l]) => `<button type="button" data-best="${t}"><span>${App.cap(t)}, last ${l.n} games</span><b><i>${this.text(l.like)}</i> played like</b><b>${l.my} real rating</b></button>`).join('')}</div></div>`;
+    const T = ['bullet', 'blitz', 'rapid'].map(t => [t, this.current(t), Review.index.games.filter(g => g.tc === t && g.op > 0).slice(0, 20)]).filter(([, l]) => l); if (!T.length) return '';
+    const last = a => { const n = r => a.filter(g => g.res === r).length, p = this.results(a); return `Last 20: ${n(1)} won, ${n(.5)} drawn, ${n(0)} lost${p ? `, a ${p} performance` : ''}`; };
+    return `<div class="box wide"><header><h2>Your current rating</h2></header><p>From your last three weeks at each speed, with the newest games counting most: who you played, your results, and your accuracy and clock against theirs.</p><div class="tally levels">${T.map(([t, l, a]) => `<button type="button" data-best="${t}"><span>${App.cap(t)}</span><b><i>${l.now}</i> likely ${l.lo}–${l.hi}</b><b>${l.my} on Chess.com</b><small>${l.n} games, ${l.score}% against ${l.op} on average</small><small>${last(a)}</small></button>`).join('')}</div></div>`;
   },
   /* games reviewed in this browser before these ratings existed */
   async backfill() {
     for (const g of Review.index.games.filter(g => g.raw && g.s && !g.lv)) {
       const d = Review.saved(g.id); if (!d) continue; await wait(30);
       const v = this.stats({moves: g.raw.moves, evals: d.e, best: d.b}, g, d.f.q); if (!v.lv) continue;
-      Object.assign(d.f, v); Object.assign(g, v); try { localStorage.setItem('review-' + g.id, JSON.stringify(d)); } catch (e) { /* no room: worked out again next time */ } Games.update(g);
+      Object.assign(d.f, v); Object.assign(g, v); this.mark(g); try { localStorage.setItem('review-' + g.id, JSON.stringify(d)); } catch (e) { /* no room: worked out again next time */ } Games.update(g);
     }
   }
 };

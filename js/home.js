@@ -4,7 +4,7 @@ const Home = {
   init() {
     const n = {}; for (const g of Review.index.games.slice(0, 100)) n[g.tc] = (n[g.tc] || 0) + 1;
     this.speed = Object.entries(n).sort((a, b) => b[1] - a[1])[0][0];
-    $('home').addEventListener('click', e => { const b = e.target.closest('[data-speed]'); if (b) { this.speed = b.dataset.speed; this.render(); } Brilliant.click(e, 'played', () => App.go('puzzles/played')); const p = e.target.closest('[data-best]'); if (p) { Sift.clear('games'); Object.assign(Sift.state('games', 'end'), {tc: p.dataset.best, sort: 'pl', dir: -1}); Store.save(); $('g-q').value = ''; App.go('games'); } const f = e.target.closest('[data-thrown]'); if (f) { Sift.clear('games'); Sift.set('games', 'what', 'thrown'); $('g-q').value = ''; } });
+    $('home').addEventListener('click', e => { const b = e.target.closest('[data-speed]'); if (b) { this.speed = b.dataset.speed; this.render(); } Brilliant.click(e, 'played', () => App.go('puzzles/played')); const p = e.target.closest('[data-best]'); if (p) { Sift.clear('games'); Object.assign(Sift.state('games', 'end'), {tc: p.dataset.best, sort: 'pf', dir: -1}); Store.save(); $('g-q').value = ''; App.go('games'); } const f = e.target.closest('[data-thrown]'); if (f) { Sift.clear('games'); Sift.set('games', 'what', 'thrown'); $('g-q').value = ''; } });
   },
   avg: a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0,
 

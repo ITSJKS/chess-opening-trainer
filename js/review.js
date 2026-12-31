@@ -100,7 +100,7 @@ const Review = {
     for (const {m, c, ...g} of own) this.addRow({...g, raw: {moves: m.split(' '), clocks: c, evals: [], best: []}});
     this.index.games.sort((x, y) => y.end - x.end); if (own.length < a.length) this.saveAdded();
   },
-  addRow(row) { this.index.games.push(row); this.rows.set(row.id, row); },
+  addRow(row) { Perf.mark(row); this.index.games.push(row); this.rows.set(row.id, row); },
   saveAdded() {
     const a = this.index.games.filter(g => g.raw).map(({id, end, color, tc, my, op, opp, res, eco, n, end_by, raw}) => ({id, end, color, tc, my, op, opp, res, eco, n, end_by, m: raw.moves.join(' '), c: raw.clocks}));
     try { localStorage.setItem('games-added', JSON.stringify(a)); return true; } catch (e) { return false; }
@@ -260,7 +260,7 @@ const Review = {
     const d = {v: this.V, e: g.evals, b: g.best, d: g.depth, acc: f.acc, oa: f.oa, n: f.b, f: {p: f.p, s: f.s, up: f.up, slip: f.slip, br, ...(x ? {x} : {}), ...(row.raw && g.lv ? {gr: g.gr, pl: g.pl, lv: g.lv} : row.raw && row.lv ? {gr: row.gr, pl: row.pl, lv: row.lv} : {}), q: q || row.q || (row.acc ? [row.acc, row.oa, row.p] : undefined)}};
     this.done[row.id] = d; this.credits(row, d); try { localStorage.setItem('review-' + row.id, JSON.stringify(d)); return true; } catch (e) { return false; }
   },
-  credits(row, d) { Object.assign(row, {acc: d.acc, oa: d.oa, b: d.n}, d.f); },
+  credits(row, d) { Object.assign(row, {acc: d.acc, oa: d.oa, b: d.n}, d.f); Perf.mark(row); },
   /* V: reviews made before version 2 misread some of Stockfish's scores, so they are dropped and made again */
   V: 2, stale: new Set(),
   saved(id) { try { const d = this.done[id] || JSON.parse(localStorage.getItem('review-' + id)); return d?.v === this.V ? d : null; } catch (e) { return null; } },
