@@ -81,14 +81,14 @@ class Gallery {
   render(onlyBar) {
     const s = this.set, L = this.cur, a = this.list();
     const seg = `<div class="seg" role="group" aria-label="${this.title}">${Object.entries(this.sets).map(([k, x]) => `<a href="#${this.el.id}/${k}"${k === L ? ' aria-current="true"' : ''}>${esc(x.name)}<small>${x.items.length}</small></a>`).join('')}</div>`;
-    const go = a.length ? `<a class="go" href="${s.href(s.plain ? s.next() : Sift.next(a, null, s.key, s.all) || a[0])}">${esc(s.go || 'Start training')}</a>` : '';
+    const go = a.length ? `<a class="go" href="${s.href(s.plain ? s.next() : s.train ? Train.pick(a) : Sift.next(a, null, s.key, s.all) || a[0])}">${esc(s.go || 'Start training')}</a>` : '';
     let draw, h = `<header class="bar"><h1>${this.title}</h1>${seg}${go}</header>`;
     if (!s.plain) {
       const defs = this.defs(), pool = {}, count = (k, v) => { pool[k] ??= Sift.apply(L, s.items, this.opts(k)); const t = {[k]: v}; return pool[k].filter(p => k === 'group' ? s.group.of(p) === v : Sift.test(t, k, p, Review.row(p.gid), s.key || (p => p.id))).length; };
       h += `<div class="tools">${Sift.sorts(L, Sift.SORTS)}${Sift.toggle(L)}</div><p class="found"><span aria-live="polite"><b>${a.length}</b> of ${s.items.length}${s.note ? '. ' + s.note(a) : ''}</span>${Sift.chips(L, defs)}</p>`; draw = () => Sift.drawer(L, defs, count);
     }
     this.top.innerHTML = h; if (draw) Sift.panel(this.filt, this.top, L, draw); else this.filt.hidden = true; if (onlyBar) return;
-    this.info.innerHTML = s.info?.() || ''; this.rows = a; this.shown = 0; this.grid.innerHTML = '';
+    this.info.innerHTML = s.info?.(a) || ''; this.rows = a; this.shown = 0; this.grid.innerHTML = '';
     this.grid.classList.toggle('grouped', !!s.plain);
     if (s.plain) { this.grid.innerHTML = s.plain(); return; }
     if (!a.length) this.grid.innerHTML = '<p class="empty">Nothing matches these filters. Remove one above, or clear them all.</p>';
@@ -102,7 +102,7 @@ class Gallery {
   card(p) {
     const s = this.set, r = Store.peek('t', s.key ? s.key(p) : p.id), g = Review.row(p.gid), [title, small] = s.card(p);
     const mark = r.box > 0 ? '<u class="done" title="Solved">✓</u>' : r.seen ? '<u class="again" title="Try again">↻</u>' : '';
-    return `<a class="pos" href="${s.href(p)}">${Draw.mini(p.fen, p.fen.split(' ')[1] === 'b', p.last)}${mark}<b>${esc(title)}</b>${p.stars ? Draw.stars(p.stars) : ''}<small>${small ? esc(small) : `${esc(p.opp)} (${esc(p.op)})`}</small>${g ? `<small>${Draw.result(g.res)} ${App.date(p.end)}</small>` : ''}</a>`;
+    return `<a class="pos" href="${s.href(p)}">${Draw.mini(p.fen, p.fen.split(' ')[1] === 'b', p.last)}${mark}<b>${esc(title)}</b>${p.stars ? Draw.stars(p.stars) : ''}<small>${s.train ? `Rated ${Train.of(p)}, ` : ''}${small ? esc(small) : `${esc(p.opp)} (${esc(p.op)})`}</small>${g ? `<small>${Draw.result(g.res)} ${App.date(p.end)}</small>` : ''}</a>`;
   }
 }
 

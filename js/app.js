@@ -23,7 +23,7 @@ const App = {
     else if (page === 'openings') { this.show('openings'); Openings.render(); }
     else if (page === 'game' && Review.row(id)) { this.show('review'); Review.openGame(id, ply === undefined ? null : +ply || 0); }
     else if (page === 'board') { this.show('review'); if (!Review.G || Review.G.row?.id) Review.empty(); }
-    else if (page === 'puzzle') { const P = this.puzzles, p = [P.cur, 'mates', 'puzzles', 'played', 'missed'].map(k => find(P.sets[k].items, id)).find(Boolean); if (!p) return this.go('puzzles'); this.show('puzzle'); Tactics.open(p); }
+    else if (page === 'puzzle') { const P = this.puzzles, from = Object.hasOwn(P.sets, ply || '') ? ply : '', p = [from || P.cur, 'mates', 'puzzles', 'played', 'missed'].map(k => find(P.sets[k].items, id)).find(Boolean); if (!p) return this.go('puzzles'); this.show('puzzle'); Tactics.open(p, from); }
     else if (page === 'lesson' || page === 'endgame') { const l = find(page === 'lesson' ? Endgames.data.lessons : Endgames.data.mine, id); if (!l) return this.go('endgames'); this.show('endgame'); Endgames.open(l); }
     else if (page === 'opening' && find(Openings.data.openings, id)) { this.show('opening'); Openings.choose(id); }
     else this.go('home');

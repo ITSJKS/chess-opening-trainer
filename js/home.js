@@ -13,11 +13,12 @@ const Home = {
     const why = lost.length ? `${time} of those ${lost.length} ended on the clock. The dot is where each win slipped; open one to see the move.` : 'Every winning position turned into points. Keep it up.';
     const tile = g => `<a class="slip" href="#game/${esc(g.id)}/${g.slip}">${Draw.shape(g)}<b>${esc(g.opp)}</b><small>${{timeout: 'Lost on time', checkmated: 'Checkmated', resigned: 'You resigned', abandoned: 'You left'}[g.end_by] || 'Lost'}, move ${Math.ceil(g.slip / 2)}</small></a>`;
     const now = Date.now(), T = Tactics.data, todo = a => a.filter(p => !Store.peek('t', p.id).box), gems = Brilliant.list('missed'), due = [...T.mates, ...T.puzzles, ...gems].filter(p => { const r = Store.peek('t', p.id); return r.seen && r.due <= now; });
-    const mates = Sift.apply('home', todo(T.mates)), combos = Sift.apply('home', todo(T.puzzles)), shine = Sift.apply('home', todo(gems)), les = Endgames.data.lessons.find(l => !Endgames.known(l)), op = [...Openings.data.openings].filter(o => o.stat.n > 100).sort((a, b) => a.stat.score - b.stat.score)[0];
+    const mates = todo(T.mates), combos = todo(T.puzzles), shine = todo(gems), mix = App.puzzles.sets.mix.items, any = (a, k, t, d) => { const p = a.length && Train.pick(a); return p && job(`#puzzle/${p.id}/${k}`, p, t, d); }, les = Endgames.data.lessons.find(l => !Endgames.known(l)), op = [...Openings.data.openings].filter(o => o.stat.n > 100).sort((a, b) => a.stat.score - b.stat.score)[0];
     const job = (href, p, t, d) => `<a class="job" href="${href}">${Draw.mini(p.fen, p.fen.split(' ')[1] === 'b', p.last)}<span><b>${t}</b><small>${d}</small></span></a>`;
-    const jobs = [due.length && job('#puzzle/' + due[0].id, due[0], `Repeat ${due.length} ${due.length === 1 ? 'puzzle' : 'puzzles'}`, 'You have seen these before. Now make them stick.'),
-      mates.length && job('#puzzle/' + mates[0].id, mates[0], 'Mates you missed', `${mates.length} left to solve, newest and hardest first`), combos.length && job('#puzzle/' + combos[0].id, combos[0], 'Combinations you missed', `${combos.length} left to solve`),
-      shine.length && job('#puzzle/' + shine[0].id, shine[0], 'Brilliant moves you missed', `${shine.length} left to find`),
+    const jobs = [any(mix, 'mix', 'Random puzzles', `You are rated ${Train.s.r}. ${mix.filter(p => !Store.peek('t', p.id).seen).length} still new to you`),
+      any(due, 'mix', `Repeat ${due.length} ${due.length === 1 ? 'puzzle' : 'puzzles'}`, 'You have seen these before. Now make them stick.'),
+      any(mates, 'mates', 'Mates you missed', `${mates.length} left to solve`), any(combos, 'puzzles', 'Combinations you missed', `${combos.length} left to solve`),
+      any(shine, 'missed', 'Brilliant moves you missed', `${shine.length} left to find`),
       les && job('#lesson/' + les.id, les, 'Endgame: ' + les.name.toLowerCase(), `${Endgames.data.lessons.filter(l => Endgames.known(l)).length} of ${Endgames.data.lessons.length} lessons learned`),
       op && job('#opening/' + op.id, {fen: Openings.face(op)}, op.name, `You score ${op.stat.score}% here, your weakest opening`)].filter(Boolean);
     const S = G.filter(g => g.tc === this.speed).slice(0, 600).reverse(), blocks = []; for (let i = S.length % 50; i < S.length; i += 50) blocks.push(S.slice(i, i + 50).filter(g => g.acc));
